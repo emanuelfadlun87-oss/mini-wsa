@@ -15,13 +15,10 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.containers.GenericContainer;
-import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.utility.MountableFile;
 
 import java.sql.Connection;
-import java.sql.DriverManager;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Statement;
@@ -38,20 +35,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 @Testcontainers
 class ClickHouseWriterTest {
 
-    private static final String USER = "mini_wsa";
-    private static final String PASSWORD = "mini_wsa";
-
     @Container
-    static final GenericContainer<?> clickHouse = new GenericContainer<>("clickhouse/clickhouse-server:26.8")
-            .withEnv("CLICKHOUSE_DB", "mini_wsa")
-            .withEnv("CLICKHOUSE_USER", USER)
-            .withEnv("CLICKHOUSE_PASSWORD", PASSWORD)
-            .withCopyFileToContainer(
-                    MountableFile.forHostPath("../clickhouse/init/01-security-events.sql"),
-                    "/docker-entrypoint-initdb.d/01-security-events.sql")
-            .withExposedPorts(8123)
-            // The init script runs on a temporary server first; the HTTP port answers once the real one is up.
-            .waitingFor(Wait.forHttp("/ping").forPort(8123).forStatusCode(200));
+    static final GenericContainer<?> clickHouse = ClickHouseTestSupport.container();
 
     private static SparkSession spark;
     private static ClickHouseWriter writer;
@@ -62,7 +47,8 @@ class ClickHouseWriterTest {
     @BeforeAll
     static void start() {
         spark = TestEvents.localSpark();
-        writer = new ClickHouseWriter(jdbcUrl(), USER, PASSWORD);
+        writer = new ClickHouseWriter(ClickHouseTestSupport.jdbcUrl(clickHouse),
+                ClickHouseTestSupport.USER, ClickHouseTestSupport.PASSWORD);
     }
 
     @AfterAll
@@ -156,25 +142,15 @@ class ClickHouseWriterTest {
         return spark.createDataFrame(List.of(rows), EnrichedEventSchema.SCHEMA).repartition(2);
     }
 
-    private static String jdbcUrl() {
-        return "jdbc:clickhouse://%s:%d/mini_wsa".formatted(clickHouse.getHost(), clickHouse.getMappedPort(8123));
-    }
-
     private static Connection connect() throws SQLException {
-        return DriverManager.getConnection(jdbcUrl(), USER, PASSWORD);
+        return ClickHouseTestSupport.connect(clickHouse);
     }
 
     private static void execute(String sql) throws SQLException {
-        try (Connection connection = connect(); Statement statement = connection.createStatement()) {
-            statement.execute(sql);
-        }
+        ClickHouseTestSupport.execute(clickHouse, sql);
     }
 
     private static long queryLong(String sql) throws SQLException {
-        try (Connection connection = connect(); Statement statement = connection.createStatement();
-             ResultSet result = statement.executeQuery(sql)) {
-            result.next();
-            return result.getLong(1);
-        }
+        return ClickHouseTestSupport.queryLong(clickHouse, sql);
     }
 }

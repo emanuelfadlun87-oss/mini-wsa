@@ -185,6 +185,7 @@ The init script runs only when the data volume is empty. After changing it, recr
 | `EnrichmentPipelineTest` | The real streaming pipeline in micro-batches (JSON files as the source, an in-memory sink): per-IP state across batches, duplicates in the same and in later batches, events older than the watermark dropped |
 | `ClickHouseWriterTest` | Writes batches to a real ClickHouse (Testcontainers, same image and init script as compose) and reads them back: every column, exact timestamps, nulls, a replayed batch stored once |
 | `StreamProcessorConfigTest` | Defaults, environment variables, password not in `toString` |
+| `EndToEndTest` | **The whole stream processor:** real Kafka and ClickHouse (Testcontainers), the app's real streaming query. Messages published like the API does; checks a retried event is stored once, the 7th event from an IP is the first with the bonus, another IP keeps its own window, and after a restart with the same checkpoint nothing is reprocessed and the IP's window is kept |
 | `IngestKafkaIntegrationTest` | **End to end:** the whole app on a real port, publishing to a real Kafka started by [Testcontainers](https://testcontainers.com/). Checks key = clientIp, payload and `receivedAt`, 6 partitions, per-IP order, and that rejected requests publish nothing |
 
 The integration test uses the same Kafka image as `docker-compose.yml`. Testcontainers is pinned to 1.21.4

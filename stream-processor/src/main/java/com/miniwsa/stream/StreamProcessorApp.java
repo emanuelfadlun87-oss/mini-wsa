@@ -8,6 +8,8 @@ import org.apache.spark.sql.streaming.Trigger;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
+import java.util.concurrent.TimeoutException;
+
 /**
  * The stream processor: a Spark Structured Streaming job that reads raw events from Kafka.
  *
@@ -31,6 +33,13 @@ public final class StreamProcessorApp {
         StreamProcessorConfig config = StreamProcessorConfig.fromEnvironment(System.getenv());
         log.info("Starting stream processor: {}", config);
 
+        SparkSession spark = createSession(config);
+        StreamingQuery query = start(spark, config);
+        query.awaitTermination();   // blocks: the query runs on Spark's threads until it fails or is stopped
+    }
+
+    /** Starts Spark (the driver, and executors as threads in this JVM for {@code local[*]}). */
+    static SparkSession createSession(StreamProcessorConfig config) {
         SparkSession spark = SparkSession.builder()
                 .appName("mini-wsa-stream-processor")
                 .master(config.sparkMaster())
@@ -39,7 +48,16 @@ public final class StreamProcessorApp {
                 // The default (200) is meant for big clusters; each partition also holds its share of the state.
                 .config("spark.sql.shuffle.partitions", config.shufflePartitions())
                 .getOrCreate();
+        spark.streams().addListener(new ProgressLogger());
+        return spark;
+    }
 
+    /**
+     * Builds the streaming query and starts it: Kafka → parse → enrich → ClickHouse.
+     * Returns at once; Spark runs the micro-batches in the background. The end-to-end test calls this too,
+     * so it tests exactly what runs in production.
+     */
+    static StreamingQuery start(SparkSession spark, StreamProcessorConfig config) throws TimeoutException {
         Dataset<Row> kafkaRecords = spark.readStream()
                 .format("kafka")
                 .option("kafka.bootstrap.servers", config.kafkaBootstrapServers())
@@ -50,16 +68,12 @@ public final class StreamProcessorApp {
         Dataset<Row> events = RawEventParser.parse(kafkaRecords);
         Dataset<Row> enriched = EnrichmentPipeline.enrich(events, config.watermarkDelay());
 
-        spark.streams().addListener(new ProgressLogger());
-
-        StreamingQuery query = enriched
+        return enriched
                 .writeStream()
                 .foreachBatch(new ClickHouseWriter(
                         config.clickHouseUrl(), config.clickHouseUser(), config.clickHousePassword()))
                 .option("checkpointLocation", config.checkpointDir())
                 .trigger(Trigger.ProcessingTime(config.triggerInterval().toMillis()))
                 .start();
-
-        query.awaitTermination();
     }
 }
