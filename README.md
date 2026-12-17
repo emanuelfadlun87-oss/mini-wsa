@@ -147,5 +147,40 @@ Errors are sorted by event, then by field.
   (times as ISO-8601 UTC strings). Equal keys go to the same partition, so each IP's events stay in order.
 - The producer is **idempotent** with `acks=all`: a retried send is still written only once, and a send
   counts only when every in-sync replica has it.
-- A batch isn't atomic. If Kafka fails midway, some events may already be stored and the client gets 503;
-  retrying the batch is safe because duplicates are removed downstream by `eventId`.
+- A batch isn't atomic: see below.
+
+**Retries and duplicates**
+
+If Kafka fails partway through a batch, some events may already be stored, and the client still gets 503
+(it isn't told which ones). Nothing is lost, but a retry stores those events a second time. The pipeline is
+**at-least-once**, and duplicates are removed later by `eventId`, so each event is counted once:
+
+1. **In the stream processor:** `dropDuplicatesWithinWatermark(eventId)` drops copies that arrive within the
+   watermark window, *before* threat scoring, so duplicates don't inflate the repeat-offender count.
+2. **In ClickHouse:** a `ReplacingMergeTree` keyed on `eventId` catches copies that arrive later, and queries
+   read with `FINAL` (or `LIMIT 1 BY eventId`) so they don't double-count before background merges run.
+
+(Both steps arrive with the stream processor in v0.2; today the API only publishes to Kafka.)
+
+Rules for clients:
+
+- **On 503, retry the whole batch with the same `eventId`s.** Dedup relies on them: an event resent
+  with a new id is a new event.
+- Wait at least `Retry-After` seconds before retrying.
+- A 400 or 413 is not worth retrying unchanged: fix the request first. Nothing was published.
+
+Why not make batches atomic? Kafka transactions could do it, but they add latency and complexity, and every
+consumer must read in `read_committed` mode. Dedup in the API wouldn't work either: with several API
+instances, a retry can reach a different instance. Making retries harmless is simpler and works at any scale.
+
+## Known limitations
+
+- **Batches aren't atomic.** A 503 can mean "partly stored"; clients must retry (see above).
+- **A failed batch may wait up to ~10 s for its 503** when Kafka is down (`delivery.timeout.ms`). Shorter
+  timeouts would fail faster, but would also turn short Kafka hiccups into errors.
+- **The batch size limit is checked after parsing**, so a very large body is read into memory before it's
+  rejected with 413. In production, a byte limit at the server or gateway would stop it earlier.
+- **A duplicate that arrives after the stream processor's watermark** passes its dedup step. ClickHouse still
+  stores it once, but it may already have counted towards that IP's repeat-offender bonus.
+- **If Kafka is down when the API starts and `raw-events` doesn't exist yet**, the topic isn't created, and
+  every ingest gets 503 until the API is restarted with Kafka up (auto-creation is off in Kafka).
