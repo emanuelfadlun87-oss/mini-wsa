@@ -51,3 +51,61 @@ docker compose up -d
 ```
 
 Health check: `curl http://localhost:8080/actuator/health`
+
+## API
+
+### `POST /v1/events/ingest`
+
+Accepts one event (a JSON object) or a batch (a JSON array, at most 1,000 events).
+
+```bash
+curl -i http://localhost:8080/v1/events/ingest \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "eventId": "evt-00132",
+    "timestamp": "2026-05-20T14:32:10Z",
+    "configId": 14227,
+    "clientIp": "203.0.113.42",
+    "hostname": "www.example.com",
+    "path": "/api/v1/login",
+    "method": "POST",
+    "rule": { "id": "950001", "severity": "CRITICAL", "category": "INJECTION" },
+    "action": "DENY"
+  }'
+```
+
+**201 Created:** each accepted event with its server-side `receivedAt`.
+
+```json
+{ "accepted": 1, "events": [ { "eventId": "evt-00132", "receivedAt": "2026-05-20T14:32:11.204Z" } ] }
+```
+
+**400 Bad Request:** every problem, per event and per field.
+
+```json
+{ "errors": [
+  { "index": 0, "eventId": "evt-00132", "field": "rule.severity", "message": "must be one of CRITICAL, HIGH, MEDIUM, LOW" },
+  { "index": 0, "eventId": "evt-00132", "field": "clientIp", "message": "must be a valid IPv4 or IPv6 address" }
+] }
+```
+
+| Status | When |
+|--------|------|
+| 201 | All events are valid (or, with the `PARTIAL` policy, at least one is) |
+| 400 | A validation error, an empty array, or a body that isn't valid JSON |
+| 413 | More than 1,000 events in one request |
+| 415 | `Content-Type` isn't `application/json` |
+
+**Validation rules**
+
+- Required: `eventId`, `timestamp`, `configId`, `clientIp`, `hostname`, `path`, `method`,
+  `rule.id`, `rule.severity`, `rule.category`, `action`. The other fields are optional.
+- `timestamp`: ISO-8601 with `Z` or an offset (stored in UTC), at most 5 minutes in the future.
+- `rule.severity`, `rule.category`, `action`: exact enum values, case-sensitive (`deny` is rejected).
+- `clientIp`: an IPv4 or IPv6 address.
+- `statusCode`, `requestSize`, `responseSize`: zero or more.
+
+**Batch policy** (`mini-wsa.ingest.batch-policy` in `application.yml`)
+
+- `ALL_OR_NOTHING` (default): one invalid event rejects the whole batch, and nothing is accepted.
+- `PARTIAL`: valid events are accepted (201), and the invalid ones are listed under `errors` in the same response.

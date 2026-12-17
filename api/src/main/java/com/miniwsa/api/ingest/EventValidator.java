@@ -53,7 +53,7 @@ public class EventValidator {
         for (int index = 0; index < requests.size(); index++) {
             SecurityEventRequest request = requests.get(index);
             if (request == null) {
-                errors.add(new ValidationError(index, null, "", "event must not be null"));
+                errors.add(new ValidationError(index, null, null, "event must not be null"));
                 continue;
             }
             List<ValidationError> eventErrors = validateOne(index, request, receivedAt);

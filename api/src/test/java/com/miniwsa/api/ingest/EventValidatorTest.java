@@ -170,7 +170,7 @@ class EventValidatorTest {
     void reportsNullElementInABatch() {
         ValidationResult result = eventValidator.validate(Arrays.asList(validEvent(), null));
 
-        assertThat(result.errors()).containsExactly(new ValidationError(1, null, "", "event must not be null"));
+        assertThat(result.errors()).containsExactly(new ValidationError(1, null, null, "event must not be null"));
     }
 
     @Test

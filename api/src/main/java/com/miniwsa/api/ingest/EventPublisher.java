@@ -1,0 +1,16 @@
+package com.miniwsa.api.ingest;
+
+import com.miniwsa.domain.SecurityEvent;
+
+import java.util.List;
+
+/**
+ * Sends accepted events downstream for processing.
+ *
+ * <p>An interface so the ingest logic doesn't depend on Kafka, and tests can replace it with a mock.
+ */
+public interface EventPublisher {
+
+    /** Returns only once every event has been accepted downstream; throws if that's not possible. */
+    void publish(List<SecurityEvent> events);
+}

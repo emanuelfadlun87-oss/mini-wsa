@@ -1,6 +1,10 @@
 spring:
   application:
     name: mini-wsa-api
+  jackson:
+    deserialization:
+      # Lets POST /v1/events/ingest take a single event as well as an array.
+      accept-single-value-as-array: true
 
 server:
   port: 8080
@@ -10,3 +14,10 @@ management:
     web:
       exposure:
         include: health,info
+
+mini-wsa:
+  ingest:
+    # ALL_OR_NOTHING: one invalid event rejects the whole batch (400).
+    # PARTIAL: valid events are accepted (201) and the invalid ones are reported.
+    batch-policy: ALL_OR_NOTHING
+    max-batch-size: 1000
