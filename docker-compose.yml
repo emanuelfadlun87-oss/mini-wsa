@@ -26,3 +26,31 @@ services:
       interval: 10s
       timeout: 10s
       retries: 10
+
+  clickhouse:
+    image: clickhouse/clickhouse-server:26.8   # LTS release
+    container_name: mini-wsa-clickhouse
+    ports:
+      - "8123:8123"   # HTTP interface: used by the JDBC driver and by curl
+    environment:
+      # Local development credentials only. The image creates this user and the database at first start.
+      CLICKHOUSE_DB: mini_wsa
+      CLICKHOUSE_USER: mini_wsa
+      CLICKHOUSE_PASSWORD: mini_wsa
+    volumes:
+      # *.sql files here run once, when the data volume is empty (first start).
+      # After changing them, recreate the data: docker compose down -v
+      - ./clickhouse/init:/docker-entrypoint-initdb.d:ro
+      - clickhouse-data:/var/lib/clickhouse
+    ulimits:
+      nofile:   # ClickHouse opens many files; its docs recommend this limit
+        soft: 262144
+        hard: 262144
+    healthcheck:
+      test: ["CMD-SHELL", "clickhouse-client --user mini_wsa --password mini_wsa --query 'SELECT 1' > /dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  clickhouse-data:

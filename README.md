@@ -10,7 +10,7 @@ stores them, and exposes analytics through a REST API.
 - Java 21, Spring Boot 3.5 (REST API)
 - Apache Kafka (ingestion buffer: the API publishes accepted events to the `raw-events` topic)
 - Apache Spark Structured Streaming (enrichment and scoring), coming in v0.2
-- ClickHouse (analytics storage), coming in v0.2
+- ClickHouse (analytics storage); the stream processor that fills it is coming in v0.2
 
 ## Project layout
 
@@ -41,7 +41,7 @@ To move to another Maven version, change `distributionUrl` in that file, or run
 ## Build and run
 
 ```bash
-# start Kafka (wait until `docker compose ps` shows it as healthy)
+# start Kafka and ClickHouse (wait until `docker compose ps` shows both as healthy)
 docker compose up -d
 
 # build and run the tests (Docker must be running: the integration test starts its own Kafka)
@@ -62,6 +62,29 @@ To see what the API published:
 docker exec mini-wsa-kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 \
   --topic raw-events --from-beginning --property print.key=true
 ```
+
+## ClickHouse
+
+`docker compose up -d` also starts ClickHouse 26.8 (LTS). On its first start it runs
+`clickhouse/init/01-security-events.sql`, which creates the database `mini_wsa` and the table
+`security_events`: the enriched events, one row per event.
+
+- **Engine `ReplacingMergeTree`, `ORDER BY (config_id, timestamp, event_id)`.** Rows with the same sorting key
+  collapse into one when ClickHouse merges data in the background. A retried event has the same key, so
+  duplicates disappear. Until the merge runs, queries read with `FINAL` (or `LIMIT 1 BY event_id`).
+- **`PARTITION BY toYYYYMMDD(timestamp)`**: one partition per day, so time-range queries skip whole days and
+  old data can be dropped cheaply. Copies of an event share its timestamp, so they're in the same partition.
+- **The sorting key starts with `config_id, timestamp`**, which matches how the stats and samples APIs filter.
+
+Query it over HTTP (local credentials `mini_wsa` / `mini_wsa`):
+
+```bash
+curl -u mini_wsa:mini_wsa 'http://localhost:8123/?database=mini_wsa' \
+  --data-binary 'SELECT attack_type, count() FROM security_events FINAL GROUP BY attack_type'
+```
+
+The init script runs only when the data volume is empty. After changing it, recreate the data with
+`docker compose down -v` (this deletes the stored events).
 
 ## Tests
 
