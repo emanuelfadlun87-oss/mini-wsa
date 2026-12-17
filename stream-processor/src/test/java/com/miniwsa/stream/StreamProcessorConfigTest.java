@@ -15,22 +15,36 @@ class StreamProcessorConfigTest {
 
         assertThat(config).isEqualTo(new StreamProcessorConfig(
                 "local[*]", "localhost:9092", "raw-events", "earliest", Duration.ofSeconds(1),
-                Duration.ofMinutes(10), 6));
+                Duration.ofMinutes(10), 6, "checkpoints/stream-processor",
+                "jdbc:clickhouse://localhost:8123/mini_wsa", "mini_wsa", "mini_wsa"));
     }
 
     @Test
     void environmentVariablesOverrideTheDefaults() {
-        StreamProcessorConfig config = StreamProcessorConfig.fromEnvironment(Map.of(
-                "SPARK_MASTER", "local[2]",
-                "KAFKA_BOOTSTRAP_SERVERS", "kafka:29092",
-                "KAFKA_TOPIC", "other-topic",
-                "KAFKA_STARTING_OFFSETS", "latest",
-                "TRIGGER_INTERVAL", "PT5S",
-                "WATERMARK_DELAY", "PT2M",
-                "SHUFFLE_PARTITIONS", "3"));
+        StreamProcessorConfig config = StreamProcessorConfig.fromEnvironment(Map.ofEntries(
+                Map.entry("SPARK_MASTER", "local[2]"),
+                Map.entry("KAFKA_BOOTSTRAP_SERVERS", "kafka:29092"),
+                Map.entry("KAFKA_TOPIC", "other-topic"),
+                Map.entry("KAFKA_STARTING_OFFSETS", "latest"),
+                Map.entry("TRIGGER_INTERVAL", "PT5S"),
+                Map.entry("WATERMARK_DELAY", "PT2M"),
+                Map.entry("SHUFFLE_PARTITIONS", "3"),
+                Map.entry("CHECKPOINT_DIR", "/checkpoints"),
+                Map.entry("CLICKHOUSE_URL", "jdbc:clickhouse://clickhouse:8123/mini_wsa"),
+                Map.entry("CLICKHOUSE_USER", "writer"),
+                Map.entry("CLICKHOUSE_PASSWORD", "s3cret")));
 
         assertThat(config).isEqualTo(new StreamProcessorConfig(
                 "local[2]", "kafka:29092", "other-topic", "latest", Duration.ofSeconds(5),
-                Duration.ofMinutes(2), 3));
+                Duration.ofMinutes(2), 3, "/checkpoints",
+                "jdbc:clickhouse://clickhouse:8123/mini_wsa", "writer", "s3cret"));
+    }
+
+    @Test
+    void toStringHidesThePassword() {
+        StreamProcessorConfig config = StreamProcessorConfig.fromEnvironment(Map.of("CLICKHOUSE_PASSWORD", "s3cret"));
+
+        assertThat(config.toString()).doesNotContain("s3cret").contains("clickHousePassword=****")
+                .contains("clickHouseUrl=jdbc:clickhouse://localhost:8123/mini_wsa");
     }
 }

@@ -23,6 +23,9 @@
         <scala.binary.version>2.13</scala.binary.version>
         <junit-jupiter.version>5.12.2</junit-jupiter.version>
         <assertj.version>3.27.4</assertj.version>
+        <clickhouse-jdbc.version>0.11.3</clickhouse-jdbc.version>
+        <!-- Same as the root pom: 1.21.3 can't talk to Docker Engine 29 -->
+        <testcontainers.version>1.21.4</testcontainers.version>
         <!--
             Spark uses JDK internals that Java 17+ closes by default (the module system). spark-submit adds these
             flags itself; we run Spark as a plain Java program, so the tests get them here and the jar gets them
@@ -80,10 +83,33 @@
             <artifactId>spark-sql-kafka-0-10_${scala.binary.version}</artifactId>
             <version>${spark.version}</version>
         </dependency>
+        <!--
+            The "all" jar contains the driver's own dependencies (lz4, zstd, HttpClient, ...) under shaded package
+            names. Spark ships other versions of several of them, so the shaded copies avoid version clashes.
+            The exclusion stops Maven from also adding the unshaded ones listed in the driver's pom.
+        -->
+        <dependency>
+            <groupId>com.clickhouse</groupId>
+            <artifactId>clickhouse-jdbc</artifactId>
+            <version>${clickhouse-jdbc.version}</version>
+            <classifier>all</classifier>
+            <exclusions>
+                <exclusion>
+                    <groupId>*</groupId>
+                    <artifactId>*</artifactId>
+                </exclusion>
+            </exclusions>
+        </dependency>
 
         <dependency>
             <groupId>org.junit.jupiter</groupId>
             <artifactId>junit-jupiter</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <groupId>org.testcontainers</groupId>
+            <artifactId>junit-jupiter</artifactId>
+            <version>${testcontainers.version}</version>
             <scope>test</scope>
         </dependency>
         <dependency>

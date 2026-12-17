@@ -15,7 +15,10 @@ import org.slf4j.LoggerFactory;
  * that arrived since the last batch, from all partitions, and processes them together.
  *
  * <p>Pipeline: Kafka → parse JSON ({@link RawEventParser}) → watermark, dedup and per-IP scoring
- * ({@link EnrichmentPipeline}) → console. Writing to ClickHouse comes next.
+ * ({@link EnrichmentPipeline}) → ClickHouse ({@link ClickHouseWriter}).
+ *
+ * <p>The checkpoint directory holds the Kafka offsets of every batch and the per-IP state. After a restart, the
+ * job continues from there: it doesn't reread the whole topic, and repeat-offender windows aren't lost.
  */
 public final class StreamProcessorApp {
 
@@ -47,10 +50,13 @@ public final class StreamProcessorApp {
         Dataset<Row> events = RawEventParser.parse(kafkaRecords);
         Dataset<Row> enriched = EnrichmentPipeline.enrich(events, config.watermarkDelay());
 
+        spark.streams().addListener(new ProgressLogger());
+
         StreamingQuery query = enriched
                 .writeStream()
-                .format("console")
-                .option("truncate", false)
+                .foreachBatch(new ClickHouseWriter(
+                        config.clickHouseUrl(), config.clickHouseUser(), config.clickHousePassword()))
+                .option("checkpointLocation", config.checkpointDir())
                 .trigger(Trigger.ProcessingTime(config.triggerInterval().toMillis()))
                 .start();
 

@@ -18,10 +18,15 @@ import java.util.Map;
  * @param watermarkDelay        how long to wait for late events; older ones are dropped
  * @param shufflePartitions     partitions after the shuffle by clientIp, each with its share of the state.
  *                              Fixed once a checkpoint exists: changing it needs a new checkpoint
+ * @param checkpointDir         where Spark keeps the Kafka offsets and the per-IP state between batches and restarts
+ * @param clickHouseUrl         JDBC URL of the ClickHouse database
+ * @param clickHouseUser        ClickHouse user
+ * @param clickHousePassword    ClickHouse password (never logged)
  */
 public record StreamProcessorConfig(String sparkMaster, String kafkaBootstrapServers, String topic,
                                     String startingOffsets, Duration triggerInterval, Duration watermarkDelay,
-                                    int shufflePartitions) {
+                                    int shufflePartitions, String checkpointDir, String clickHouseUrl,
+                                    String clickHouseUser, String clickHousePassword) {
 
     public static StreamProcessorConfig fromEnvironment(Map<String, String> env) {
         return new StreamProcessorConfig(
@@ -31,6 +36,20 @@ public record StreamProcessorConfig(String sparkMaster, String kafkaBootstrapSer
                 env.getOrDefault("KAFKA_STARTING_OFFSETS", "earliest"),
                 Duration.parse(env.getOrDefault("TRIGGER_INTERVAL", "PT1S")),
                 Duration.parse(env.getOrDefault("WATERMARK_DELAY", "PT10M")),
-                Integer.parseInt(env.getOrDefault("SHUFFLE_PARTITIONS", "6")));
+                Integer.parseInt(env.getOrDefault("SHUFFLE_PARTITIONS", "6")),
+                env.getOrDefault("CHECKPOINT_DIR", "checkpoints/stream-processor"),
+                env.getOrDefault("CLICKHOUSE_URL", "jdbc:clickhouse://localhost:8123/mini_wsa"),
+                env.getOrDefault("CLICKHOUSE_USER", "mini_wsa"),
+                env.getOrDefault("CLICKHOUSE_PASSWORD", "mini_wsa"));
+    }
+
+    /** The record's default toString would print the password; the app logs this at startup. */
+    @Override
+    public String toString() {
+        return "StreamProcessorConfig[sparkMaster=%s, kafkaBootstrapServers=%s, topic=%s, startingOffsets=%s, "
+                .formatted(sparkMaster, kafkaBootstrapServers, topic, startingOffsets)
+                + "triggerInterval=%s, watermarkDelay=%s, shufflePartitions=%d, checkpointDir=%s, clickHouseUrl=%s, "
+                .formatted(triggerInterval, watermarkDelay, shufflePartitions, checkpointDir, clickHouseUrl)
+                + "clickHouseUser=%s, clickHousePassword=****]".formatted(clickHouseUser);
     }
 }

@@ -45,13 +45,13 @@ To move to another Maven version, change `distributionUrl` in that file, or run
 # start Kafka and ClickHouse (wait until `docker compose ps` shows both as healthy)
 docker compose up -d
 
-# build and run the tests (Docker must be running: the integration test starts its own Kafka)
+# build and run the tests (Docker must be running: the integration tests start their own Kafka and ClickHouse)
 ./mvnw verify
 
 # run the API
 java -jar api/target/api-0.1.0-SNAPSHOT.jar
 
-# run the stream processor (in another terminal)
+# run the stream processor (in another terminal); it writes the enriched events to ClickHouse
 java -jar stream-processor/target/stream-processor.jar
 ```
 
@@ -70,7 +70,7 @@ docker exec mini-wsa-kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-
 ## Stream processor
 
 `stream-processor` is a Spark Structured Streaming job. It reads the `raw-events` topic in micro-batches (one
-per second) and, for now, prints the enriched events to the console. Writing them to ClickHouse comes next.
+per second), enriches the events and writes them to the ClickHouse table `security_events`.
 
 ```
 Kafka raw-events
@@ -80,6 +80,7 @@ Kafka raw-events
   → group by clientIp (a shuffle) → score each IP's events   ScoringFunction, with a RepeatOffenderWindow
                                                              per IP as Spark state
   → one flat row per event, in the ClickHouse table's columns  EnrichedEventSchema
+  → INSERT into ClickHouse, once per micro-batch (foreachBatch + JDBC)   ClickHouseWriter
 ```
 
 **Watermark.** Spark tracks the highest event timestamp it has seen; the watermark is that minus
@@ -97,6 +98,25 @@ window whether each one is a repeat offender, and scores it with `ThreatScorer`.
 than `watermark − 10 min` (no event that can still arrive would count them) and sets a timeout at
 `newest timestamp + 10 min`: once the watermark passes it, the IP's state is removed. A message that isn't a
 valid event is logged and skipped, so it can't stop the pipeline.
+
+**Checkpoint.** Spark saves each batch's Kafka offsets and the per-IP state in `CHECKPOINT_DIR`
+(`checkpoints/stream-processor`, gitignored). After a restart the job continues where it stopped: it doesn't
+reread the topic, and the repeat-offender windows are kept. To start from scratch, stop the job and delete the
+folder.
+
+**Writing to ClickHouse: at-least-once.** Spark commits a batch to the checkpoint only after the insert
+succeeds. If the job dies in between, it runs the same batch again after the restart, so its rows are inserted
+twice. They're identical (same offsets, same state, so the same scores), and ReplacingMergeTree keeps one copy.
+Each micro-batch inserts one block per partition (`SHUFFLE_PARTITIONS`); ClickHouse prefers fewer, larger
+inserts, so a longer `TRIGGER_INTERVAL` or ClickHouse's `async_insert` would help at higher rates.
+
+The job logs one line per batch with input (`Batch 3: 120 events from Kafka in 850 ms, watermark ...`).
+To see what it stored:
+
+```bash
+curl -u mini_wsa:mini_wsa 'http://localhost:8123/?database=mini_wsa' --data-binary \
+  'SELECT event_id, client_ip, path, attack_type, threat_score FROM security_events FINAL ORDER BY timestamp DESC LIMIT 10'
+```
 
 - **A separate program, not part of the Spring Boot app.** Spark and Spring Boot depend on different versions
   of the same libraries, so the module also has no `<parent>`: it doesn't inherit Spring Boot's dependency
@@ -116,6 +136,9 @@ Settings are environment variables:
 | `TRIGGER_INTERVAL` | `PT1S` | How often a micro-batch starts (ISO-8601 duration) |
 | `WATERMARK_DELAY` | `PT10M` | How long to wait for late events; older ones are dropped |
 | `SHUFFLE_PARTITIONS` | `6` | Partitions after the shuffle by clientIp; each holds its share of the state. Fixed once a checkpoint exists |
+| `CHECKPOINT_DIR` | `checkpoints/stream-processor` | Kafka offsets and per-IP state, kept across restarts |
+| `CLICKHOUSE_URL` | `jdbc:clickhouse://localhost:8123/mini_wsa` | ClickHouse database (JDBC) |
+| `CLICKHOUSE_USER` / `CLICKHOUSE_PASSWORD` | `mini_wsa` / `mini_wsa` | ClickHouse credentials (the password is never logged) |
 | `SPARK_MASTER` | `local[*]` | Where Spark runs |
 
 From an IDE, run `StreamProcessorApp` with the `--add-opens` flags listed in `stream-processor/pom.xml`
@@ -160,7 +183,8 @@ The init script runs only when the data volume is empty. After changing it, recr
 | `EnrichedEventSchemaTest` | Every value lands in its ClickHouse column |
 | `ScoringFunctionTest` | The per-IP function with Spark's `TestGroupState`: the 7th event gets the bonus, events sorted by time, state carried to the next batch, eviction, timeout, invalid events skipped |
 | `EnrichmentPipelineTest` | The real streaming pipeline in micro-batches (JSON files as the source, an in-memory sink): per-IP state across batches, duplicates in the same and in later batches, events older than the watermark dropped |
-| `StreamProcessorConfigTest` | Defaults and environment variables |
+| `ClickHouseWriterTest` | Writes batches to a real ClickHouse (Testcontainers, same image and init script as compose) and reads them back: every column, exact timestamps, nulls, a replayed batch stored once |
+| `StreamProcessorConfigTest` | Defaults, environment variables, password not in `toString` |
 | `IngestKafkaIntegrationTest` | **End to end:** the whole app on a real port, publishing to a real Kafka started by [Testcontainers](https://testcontainers.com/). Checks key = clientIp, payload and `receivedAt`, 6 partitions, per-IP order, and that rejected requests publish nothing |
 
 The integration test uses the same Kafka image as `docker-compose.yml`. Testcontainers is pinned to 1.21.4
