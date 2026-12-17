@@ -52,5 +52,53 @@ services:
       timeout: 5s
       retries: 20
 
+  api:
+    build:
+      context: .                  # the repository root: the build needs the root pom and the domain module
+      dockerfile: api/Dockerfile
+    image: mini-wsa-api
+    container_name: mini-wsa-api
+    ports:
+      - "8080:8080"
+    environment:
+      # Inside the compose network Kafka is "kafka:29092" (localhost:9092 is only for your machine).
+      # Spring Boot reads this variable in place of spring.kafka.bootstrap-servers from application.yml.
+      SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+    depends_on:
+      kafka:
+        condition: service_healthy
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:8080/actuator/health > /dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  stream-processor:
+    build:
+      context: .
+      dockerfile: stream-processor/Dockerfile
+    image: mini-wsa-stream-processor
+    container_name: mini-wsa-stream-processor
+    ports:
+      - "4040:4040"   # Spark UI: http://localhost:4040
+    environment:
+      KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      CLICKHOUSE_URL: jdbc:clickhouse://clickhouse:8123/mini_wsa
+      CHECKPOINT_DIR: /checkpoints
+    volumes:
+      # Kafka offsets and per-IP state: kept when the container is recreated (deleted by docker compose down -v)
+      - stream-checkpoints:/checkpoints
+    depends_on:
+      clickhouse:
+        condition: service_healthy
+      # The API creates the raw-events topic when it starts (auto-creation is off in Kafka).
+      api:
+        condition: service_healthy
+    # If the query fails (e.g. ClickHouse is down), the job exits; Docker restarts it and it resumes from the
+    # checkpoint, so no event is lost or scored twice.
+    restart: unless-stopped
+
 volumes:
   clickhouse-data:
+  stream-checkpoints:

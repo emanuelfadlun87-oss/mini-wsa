@@ -1,0 +1,9 @@
+# Only the sources and the Maven wrapper go into the image build; build output and local files stay out.
+**/target/
+.git/
+.idea/
+*.iml
+.DS_Store
+checkpoints/
+docs/
+CLAUDE.md

@@ -22,8 +22,8 @@ stores them, and exposes analytics through a REST API.
 
 ## Prerequisites
 
-- Java 21 or newer (the code targets Java 21)
-- Docker (with Docker Compose)
+- Docker (with Docker Compose). That's all you need to run the whole system with `docker compose up`.
+- Java 21 or newer, to build and run the tests or the apps on your machine (the code targets Java 21)
 
 You don't need Maven installed: the project includes the Maven wrapper (see below).
 
@@ -41,9 +41,44 @@ To move to another Maven version, change `distributionUrl` in that file, or run
 
 ## Build and run
 
+### The whole system with Docker Compose
+
 ```bash
-# start Kafka and ClickHouse (wait until `docker compose ps` shows both as healthy)
-docker compose up -d
+docker compose up -d --build
+```
+
+This builds the API and stream processor images (the first build takes a few minutes: Maven downloads the
+dependencies inside the build) and starts everything, each service waiting until the ones it needs are healthy:
+
+| Service | Port on your machine | What it is |
+|---------|----------------------|------------|
+| `kafka` | 9092 | Kafka (KRaft, one node) |
+| `clickhouse` | 8123 | ClickHouse (HTTP and JDBC) |
+| `api` | 8080 | The ingest API; creates the `raw-events` topic at startup |
+| `stream-processor` | 4040 (Spark UI) | Reads Kafka, enriches, writes to ClickHouse |
+
+Then send events to `http://localhost:8080/v1/events/ingest` (see [API](#api)) and query ClickHouse
+(see [Stream processor](#stream-processor)). `docker compose ps` shows the state of each service,
+`docker compose logs -f stream-processor` follows one service's logs.
+
+- **Both images are built from source** in a two-stage Dockerfile (`api/Dockerfile`,
+  `stream-processor/Dockerfile`): the Maven wrapper on a JDK 21 image compiles and packages, and the final image
+  holds only a Java 21 JRE and the jar, run by a non-root user. The tests aren't run in the image build (they
+  need Docker themselves); `./mvnw verify` runs them.
+- **Inside the compose network**, services reach each other by name: Kafka is `kafka:29092`, ClickHouse is
+  `clickhouse:8123`. The containers get these through environment variables; the defaults in the code
+  (`localhost`) are for running on your machine.
+- **The stream processor's checkpoint** is on the `stream-checkpoints` volume, so it survives restarts and
+  recreated containers. If the job fails (for example, ClickHouse is down), it exits and Docker restarts it; it
+  resumes from the checkpoint, and the events wait in Kafka meanwhile. The API keeps accepting events.
+- `docker compose down` stops and removes the containers and keeps the data; `docker compose down -v` also
+  deletes the volumes: the stored events and the checkpoint.
+
+### Developing: run the apps from your machine
+
+```bash
+# start only Kafka and ClickHouse (wait until `docker compose ps` shows both as healthy)
+docker compose up -d kafka clickhouse
 
 # build and run the tests (Docker must be running: the integration tests start their own Kafka and ClickHouse)
 ./mvnw verify
@@ -55,8 +90,9 @@ java -jar api/target/api-0.1.0-SNAPSHOT.jar
 java -jar stream-processor/target/stream-processor.jar
 ```
 
-Or run `MiniWsaApplication` from your IDE. Start Kafka first: the API creates the `raw-events` topic
-(6 partitions) when it starts.
+Or run `MiniWsaApplication` and `StreamProcessorApp` from your IDE. Start Kafka first: the API creates the
+`raw-events` topic (6 partitions) when it starts. If the `api` or `stream-processor` containers are running,
+stop them first (`docker compose stop api stream-processor`): they use the same ports and the same topic.
 
 Health check: `curl http://localhost:8080/actuator/health`
 
@@ -300,6 +336,8 @@ instances, a retry can reach a different instance. Making retries harmless is si
   newer ones.
 - **The watermark is global**, not per IP: one client sending timestamps from the future (the API allows up to
   5 minutes) moves it forward for everyone.
+- **While ClickHouse is down, the stream processor restarts in a loop** (Docker's restart policy, with a growing
+  delay). Nothing is lost, but a retry with backoff inside the writer would be quieter.
 - **A duplicate that arrives after the stream processor's watermark** passes its dedup step. ClickHouse still
   stores it once, but it may already have counted towards that IP's repeat-offender bonus.
 - **If Kafka is down when the API starts and `raw-events` doesn't exist yet**, the topic isn't created, and
