@@ -64,6 +64,12 @@
             (local[*]) inside its own container, so Spark is packaged into the jar. On a real cluster these would
             be "provided", because spark-submit puts Spark on the classpath.
         -->
+        <!-- The scoring rules (ThreatScorer, RepeatOffenderWindow, ...): plain Java, shared with the API -->
+        <dependency>
+            <groupId>com.miniwsa</groupId>
+            <artifactId>domain</artifactId>
+            <version>${project.version}</version>
+        </dependency>
         <dependency>
             <groupId>org.apache.spark</groupId>
             <artifactId>spark-sql_${scala.binary.version}</artifactId>

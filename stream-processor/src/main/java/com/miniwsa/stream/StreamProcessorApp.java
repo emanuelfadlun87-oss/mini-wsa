@@ -14,7 +14,8 @@ import org.slf4j.LoggerFactory;
  * <p>Spark runs the query as a series of micro-batches: every {@code triggerInterval} it reads the Kafka records
  * that arrived since the last batch, from all partitions, and processes them together.
  *
- * <p>For now the events are printed to the console. The next steps add dedup, threat scoring and ClickHouse.
+ * <p>Pipeline: Kafka → parse JSON ({@link RawEventParser}) → watermark, dedup and per-IP scoring
+ * ({@link EnrichmentPipeline}) → console. Writing to ClickHouse comes next.
  */
 public final class StreamProcessorApp {
 
@@ -32,6 +33,8 @@ public final class StreamProcessorApp {
                 .master(config.sparkMaster())
                 // Timestamps are shown and converted in UTC, whatever the machine's time zone.
                 .config("spark.sql.session.timeZone", "UTC")
+                // The default (200) is meant for big clusters; each partition also holds its share of the state.
+                .config("spark.sql.shuffle.partitions", config.shufflePartitions())
                 .getOrCreate();
 
         Dataset<Row> kafkaRecords = spark.readStream()
@@ -41,7 +44,10 @@ public final class StreamProcessorApp {
                 .option("startingOffsets", config.startingOffsets())
                 .load();
 
-        StreamingQuery query = RawEventParser.parse(kafkaRecords)
+        Dataset<Row> events = RawEventParser.parse(kafkaRecords);
+        Dataset<Row> enriched = EnrichmentPipeline.enrich(events, config.watermarkDelay());
+
+        StreamingQuery query = enriched
                 .writeStream()
                 .format("console")
                 .option("truncate", false)

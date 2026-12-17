@@ -9,7 +9,7 @@ stores them, and exposes analytics through a REST API.
 
 - Java 21, Spring Boot 3.5 (REST API)
 - Apache Kafka (ingestion buffer: the API publishes accepted events to the `raw-events` topic)
-- Apache Spark 4.3 Structured Streaming (the stream processor: reads Kafka; enrichment and scoring coming in v0.2)
+- Apache Spark 4.3 Structured Streaming (the stream processor: dedup, classification and threat scoring)
 - ClickHouse (analytics storage); the stream processor that fills it is coming in v0.2
 
 ## Project layout
@@ -70,8 +70,33 @@ docker exec mini-wsa-kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-
 ## Stream processor
 
 `stream-processor` is a Spark Structured Streaming job. It reads the `raw-events` topic in micro-batches (one
-per second), parses each message's JSON with an explicit schema (`RawEventSchema`), and, for now, prints the
-events to the console. Dedup, threat scoring and writing to ClickHouse come next.
+per second) and, for now, prints the enriched events to the console. Writing them to ClickHouse comes next.
+
+```
+Kafka raw-events
+  → parse JSON with an explicit schema                       RawEventParser, RawEventSchema
+  → watermark on the event timestamp (10 min)                EnrichmentPipeline
+  → drop duplicates by eventId, within the watermark
+  → group by clientIp (a shuffle) → score each IP's events   ScoringFunction, with a RepeatOffenderWindow
+                                                             per IP as Spark state
+  → one flat row per event, in the ClickHouse table's columns  EnrichedEventSchema
+```
+
+**Watermark.** Spark tracks the highest event timestamp it has seen; the watermark is that minus
+`WATERMARK_DELAY` (10 minutes). It decides how long Spark waits for late events:
+
+- An event **older than the watermark is dropped**. It isn't scored or stored. Events up to 10 minutes late
+  (compared to the newest event seen) are fine.
+- **Dedup** keeps each eventId until the watermark passes it, so a retry within 10 minutes is dropped. A later
+  copy gets through, and ClickHouse's ReplacingMergeTree removes it.
+- **State cleanup** follows the watermark too, so memory stays bounded.
+
+**Scoring per IP.** `ScoringFunction` is called once per clientIp per micro-batch, with that IP's events and its
+saved `RepeatOffenderWindow`. It sorts the events by timestamp (the shuffle doesn't keep Kafka's order), asks the
+window whether each one is a repeat offender, and scores it with `ThreatScorer`. Then it evicts timestamps older
+than `watermark − 10 min` (no event that can still arrive would count them) and sets a timeout at
+`newest timestamp + 10 min`: once the watermark passes it, the IP's state is removed. A message that isn't a
+valid event is logged and skipped, so it can't stop the pipeline.
 
 - **A separate program, not part of the Spring Boot app.** Spark and Spring Boot depend on different versions
   of the same libraries, so the module also has no `<parent>`: it doesn't inherit Spring Boot's dependency
@@ -89,6 +114,8 @@ Settings are environment variables:
 | `KAFKA_TOPIC` | `raw-events` | Topic to read |
 | `KAFKA_STARTING_OFFSETS` | `earliest` | Where to start without a checkpoint: `earliest` or `latest` |
 | `TRIGGER_INTERVAL` | `PT1S` | How often a micro-batch starts (ISO-8601 duration) |
+| `WATERMARK_DELAY` | `PT10M` | How long to wait for late events; older ones are dropped |
+| `SHUFFLE_PARTITIONS` | `6` | Partitions after the shuffle by clientIp; each holds its share of the state. Fixed once a checkpoint exists |
 | `SPARK_MASTER` | `local[*]` | Where Spark runs |
 
 From an IDE, run `StreamProcessorApp` with the `--add-opens` flags listed in `stream-processor/pom.xml`
@@ -130,6 +157,9 @@ The init script runs only when the data volume is empty. After changing it, recr
 | `IngestControllerTest`, `IngestControllerPartialTest` | HTTP behaviour (201/400/413/415/503) with a mocked publisher |
 | `KafkaEventPublisherTest` | Message key, topic and JSON format; Kafka failures and timeouts |
 | `RawEventParserTest` | The stream processor's JSON parsing, on a local Spark: every field, null and missing optional fields, microsecond timestamps, messages that aren't events |
+| `EnrichedEventSchemaTest` | Every value lands in its ClickHouse column |
+| `ScoringFunctionTest` | The per-IP function with Spark's `TestGroupState`: the 7th event gets the bonus, events sorted by time, state carried to the next batch, eviction, timeout, invalid events skipped |
+| `EnrichmentPipelineTest` | The real streaming pipeline in micro-batches (JSON files as the source, an in-memory sink): per-IP state across batches, duplicates in the same and in later batches, events older than the watermark dropped |
 | `StreamProcessorConfigTest` | Defaults and environment variables |
 | `IngestKafkaIntegrationTest` | **End to end:** the whole app on a real port, publishing to a real Kafka started by [Testcontainers](https://testcontainers.com/). Checks key = clientIp, payload and `receivedAt`, 6 partitions, per-IP order, and that rejected requests publish nothing |
 
@@ -237,6 +267,14 @@ instances, a retry can reach a different instance. Making retries harmless is si
   timeouts would fail faster, but would also turn short Kafka hiccups into errors.
 - **The batch size limit is checked after parsing**, so a very large body is read into memory before it's
   rejected with 413. In production, a byte limit at the server or gateway would stop it earlier.
+- **Events more than 10 minutes older than the newest event seen are dropped** by the stream processor
+  (the watermark). They're accepted by the API (201) but never stored. A bigger `WATERMARK_DELAY` accepts later
+  events at the cost of more state. A data generator must therefore send events roughly in time order.
+- **The repeat-offender bonus isn't recalculated.** It's decided when the event is processed, from the events
+  of that IP seen so far. A late event counts the older ones, but doesn't change the scores already given to
+  newer ones.
+- **The watermark is global**, not per IP: one client sending timestamps from the future (the API allows up to
+  5 minutes) moves it forward for everyone.
 - **A duplicate that arrives after the stream processor's watermark** passes its dedup step. ClickHouse still
   stores it once, but it may already have counted towards that IP's repeat-offender bonus.
 - **If Kafka is down when the API starts and `raw-events` doesn't exist yet**, the topic isn't created, and
