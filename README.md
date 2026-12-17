@@ -9,7 +9,7 @@ stores them, and exposes analytics through a REST API.
 
 - Java 21, Spring Boot 3.5 (REST API)
 - Apache Kafka (ingestion buffer: the API publishes accepted events to the `raw-events` topic)
-- Apache Spark Structured Streaming (enrichment and scoring), coming in v0.2
+- Apache Spark 4.3 Structured Streaming (the stream processor: reads Kafka; enrichment and scoring coming in v0.2)
 - ClickHouse (analytics storage); the stream processor that fills it is coming in v0.2
 
 ## Project layout
@@ -18,6 +18,7 @@ stores them, and exposes analytics through a REST API.
 |----------|---------------|
 | `domain` | Plain Java domain model and logic, with no framework dependencies, so the API and the Spark job can share it |
 | `api`    | Spring Boot REST API |
+| `stream-processor` | Spark Structured Streaming job, run as its own program (not inside Spring) |
 
 ## Prerequisites
 
@@ -49,6 +50,9 @@ docker compose up -d
 
 # run the API
 java -jar api/target/api-0.1.0-SNAPSHOT.jar
+
+# run the stream processor (in another terminal)
+java -jar stream-processor/target/stream-processor.jar
 ```
 
 Or run `MiniWsaApplication` from your IDE. Start Kafka first: the API creates the `raw-events` topic
@@ -62,6 +66,34 @@ To see what the API published:
 docker exec mini-wsa-kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 \
   --topic raw-events --from-beginning --property print.key=true
 ```
+
+## Stream processor
+
+`stream-processor` is a Spark Structured Streaming job. It reads the `raw-events` topic in micro-batches (one
+per second), parses each message's JSON with an explicit schema (`RawEventSchema`), and, for now, prints the
+events to the console. Dedup, threat scoring and writing to ClickHouse come next.
+
+- **A separate program, not part of the Spring Boot app.** Spark and Spring Boot depend on different versions
+  of the same libraries, so the module also has no `<parent>`: it doesn't inherit Spring Boot's dependency
+  versions (see the comment in `stream-processor/pom.xml`). The root pom still builds it.
+- **Spark runs in local mode (`local[*]`)** inside this one JVM, using all cores. The same code would run on a
+  cluster by changing `SPARK_MASTER` and submitting the jar with `spark-submit`.
+- **One runnable jar** (`stream-processor.jar`, ~300 MB, Spark included). Its manifest opens the JDK internals
+  Spark needs, so plain `java -jar` works on Java 21 and newer, with no extra flags.
+
+Settings are environment variables:
+
+| Variable | Default | Meaning |
+|----------|---------|---------|
+| `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092` | Kafka address |
+| `KAFKA_TOPIC` | `raw-events` | Topic to read |
+| `KAFKA_STARTING_OFFSETS` | `earliest` | Where to start without a checkpoint: `earliest` or `latest` |
+| `TRIGGER_INTERVAL` | `PT1S` | How often a micro-batch starts (ISO-8601 duration) |
+| `SPARK_MASTER` | `local[*]` | Where Spark runs |
+
+From an IDE, run `StreamProcessorApp` with the `--add-opens` flags listed in `stream-processor/pom.xml`
+(property `spark.add-opens`) as VM options. On Java 24 and newer, the JVM prints warnings about
+`sun.misc.Unsafe`, which Spark's libraries still use; they're harmless.
 
 ## ClickHouse
 
@@ -97,6 +129,8 @@ The init script runs only when the data volume is empty. After changing it, recr
 | `EventValidatorTest` | Per-event errors with index, UTC timestamps, the 5-minute clock-skew rule |
 | `IngestControllerTest`, `IngestControllerPartialTest` | HTTP behaviour (201/400/413/415/503) with a mocked publisher |
 | `KafkaEventPublisherTest` | Message key, topic and JSON format; Kafka failures and timeouts |
+| `RawEventParserTest` | The stream processor's JSON parsing, on a local Spark: every field, null and missing optional fields, microsecond timestamps, messages that aren't events |
+| `StreamProcessorConfigTest` | Defaults and environment variables |
 | `IngestKafkaIntegrationTest` | **End to end:** the whole app on a real port, publishing to a real Kafka started by [Testcontainers](https://testcontainers.com/). Checks key = clientIp, payload and `receivedAt`, 6 partitions, per-IP order, and that rejected requests publish nothing |
 
 The integration test uses the same Kafka image as `docker-compose.yml`. Testcontainers is pinned to 1.21.4

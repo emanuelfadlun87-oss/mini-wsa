@@ -21,6 +21,7 @@
     <modules>
         <module>domain</module>
         <module>api</module>
+        <module>stream-processor</module>
     </modules>
 
     <properties>
