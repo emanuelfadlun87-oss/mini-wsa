@@ -1,0 +1,10 @@
+target/
+*.iml
+.idea/
+.DS_Store
+*.log
+/checkpoints/
+
+# local notes (not part of the submission)
+CLAUDE.md
+docs/assignment.pdf
