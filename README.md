@@ -31,7 +31,8 @@ You don't need Maven installed: the project includes the Maven wrapper (see belo
 The build uses the [Maven wrapper](https://maven.apache.org/wrapper/), so everyone builds with the same Maven version.
 
 - `mvnw` (macOS/Linux) and `mvnw.cmd` (Windows) are used in place of `mvn`, and take the same arguments.
-- `.mvn/wrapper/maven-wrapper.properties` pins the Maven version (currently 3.10.3).
+- `.mvn/wrapper/maven-wrapper.properties` pins the Maven version (currently 3.9.16). It stays on the 3.9 line
+  because the Maven import in IntelliJ IDEA 2026.2 fails with Maven 3.10.
 - On the first run, the wrapper downloads that version into `~/.m2/wrapper/` and reuses it afterwards.
 
 To move to another Maven version, change `distributionUrl` in that file, or run
