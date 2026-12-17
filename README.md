@@ -8,7 +8,7 @@ stores them, and exposes analytics through a REST API.
 ## Tech stack
 
 - Java 21, Spring Boot 3.5 (REST API)
-- Apache Kafka (ingestion buffer)
+- Apache Kafka (ingestion buffer: the API publishes accepted events to the `raw-events` topic)
 - Apache Spark Structured Streaming (enrichment and scoring), coming in v0.2
 - ClickHouse (analytics storage), coming in v0.2
 
@@ -41,17 +41,27 @@ To move to another Maven version, change `distributionUrl` in that file, or run
 ## Build and run
 
 ```bash
-# start the dependencies
+# start Kafka (wait until `docker compose ps` shows it as healthy)
 docker compose up -d
 
-# build and run the tests
+# build and run the tests (they don't need Kafka)
 ./mvnw verify
 
 # run the API
-./mvnw -pl api spring-boot:run
+java -jar api/target/api-0.1.0-SNAPSHOT.jar
 ```
 
+Or run `MiniWsaApplication` from your IDE. Start Kafka first: the API creates the `raw-events` topic
+(6 partitions) when it starts.
+
 Health check: `curl http://localhost:8080/actuator/health`
+
+To see what the API published:
+
+```bash
+docker exec mini-wsa-kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 \
+  --topic raw-events --from-beginning --property print.key=true
+```
 
 ## API
 
@@ -75,7 +85,8 @@ curl -i http://localhost:8080/v1/events/ingest \
   }'
 ```
 
-**201 Created:** each accepted event with its server-side `receivedAt`.
+**201 Created:** each accepted event with its server-side `receivedAt`. A 201 means every event
+is stored in Kafka: the API waits for Kafka's acknowledgement before answering.
 
 ```json
 { "accepted": 1, "events": [ { "eventId": "evt-00132", "receivedAt": "2026-05-20T14:32:11.204Z" } ] }
@@ -85,10 +96,12 @@ curl -i http://localhost:8080/v1/events/ingest \
 
 ```json
 { "errors": [
-  { "index": 0, "eventId": "evt-00132", "field": "rule.severity", "message": "must be one of CRITICAL, HIGH, MEDIUM, LOW" },
-  { "index": 0, "eventId": "evt-00132", "field": "clientIp", "message": "must be a valid IPv4 or IPv6 address" }
+  { "index": 0, "eventId": "evt-00132", "field": "clientIp", "message": "must be a valid IPv4 or IPv6 address" },
+  { "index": 0, "eventId": "evt-00132", "field": "rule.severity", "message": "must be one of CRITICAL, HIGH, MEDIUM, LOW" }
 ] }
 ```
+
+Errors are sorted by event, then by field.
 
 | Status | When |
 |--------|------|
@@ -96,6 +109,7 @@ curl -i http://localhost:8080/v1/events/ingest \
 | 400 | A validation error, an empty array, or a body that isn't valid JSON |
 | 413 | More than 1,000 events in one request |
 | 415 | `Content-Type` isn't `application/json` |
+| 503 | Kafka didn't store the events in time; retry after the `Retry-After` header (5 s) |
 
 **Validation rules**
 
@@ -110,3 +124,12 @@ curl -i http://localhost:8080/v1/events/ingest \
 
 - `ALL_OR_NOTHING` (default): one invalid event rejects the whole batch, and nothing is accepted.
 - `PARTIAL`: valid events are accepted (201), and the invalid ones are listed under `errors` in the same response.
+
+**Publishing to Kafka**
+
+- Each event becomes one message on `raw-events`, with **key = `clientIp`** and the event as JSON
+  (times as ISO-8601 UTC strings). Equal keys go to the same partition, so each IP's events stay in order.
+- The producer is **idempotent** with `acks=all`: a retried send is still written only once, and a send
+  counts only when every in-sync replica has it.
+- A batch isn't atomic. If Kafka fails midway, some events may already be stored and the client gets 503;
+  retrying the batch is safe because duplicates are removed downstream by `eventId`.

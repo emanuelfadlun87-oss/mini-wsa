@@ -11,6 +11,10 @@ import java.util.List;
  */
 public interface EventPublisher {
 
-    /** Returns only once every event has been accepted downstream; throws if that's not possible. */
+    /**
+     * Returns only once every event has been accepted downstream.
+     *
+     * @throws EventPublishException if that isn't possible
+     */
     void publish(List<SecurityEvent> events);
 }

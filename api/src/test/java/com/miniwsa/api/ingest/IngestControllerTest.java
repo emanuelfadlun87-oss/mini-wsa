@@ -1,5 +1,6 @@
 package com.miniwsa.api.ingest;
 
+import com.miniwsa.api.ingest.publish.EventPublishException;
 import com.miniwsa.api.ingest.publish.EventPublisher;
 import com.miniwsa.domain.SecurityEvent;
 import org.junit.jupiter.api.Test;
@@ -22,9 +23,11 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -178,5 +181,15 @@ class IngestControllerTest {
     void rejectsNonJsonContentType() throws Exception {
         mvc.perform(post("/v1/events/ingest").contentType(MediaType.TEXT_PLAIN).content(event("evt-1", "DENY")))
                 .andExpect(status().isUnsupportedMediaType());
+    }
+
+    @Test
+    void returns503WithRetryAfterWhenKafkaIsUnavailable() throws Exception {
+        doThrow(new EventPublishException("could not send events to Kafka", null)).when(publisher).publish(any());
+
+        postIngest(event("evt-1", "DENY"))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(header().string("Retry-After", "5"))
+                .andExpect(jsonPath("$.errors[0].message").value("events could not be stored right now, please retry"));
     }
 }

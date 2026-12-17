@@ -5,6 +5,21 @@ spring:
     deserialization:
       # Lets POST /v1/events/ingest take a single event as well as an array.
       accept-single-value-as-array: true
+  kafka:
+    # Override with SPRING_KAFKA_BOOTSTRAP_SERVERS (e.g. kafka:29092 inside docker compose).
+    bootstrap-servers: localhost:9092
+    producer:
+      # Keys and values are strings: the key is clientIp, the value the event as JSON.
+      # acks=all: a send counts only once every in-sync replica has the message.
+      acks: all
+      properties:
+        # Idempotence: if the producer retries a send, Kafka still writes the message only once.
+        enable.idempotence: true
+        # How long send() may block waiting for Kafka (e.g. when it's down), instead of the default 60 s.
+        max.block.ms: 5000
+        request.timeout.ms: 5000
+        # Total time Kafka may spend on one message, retries included, before failing it.
+        delivery.timeout.ms: 10000
 
 server:
   port: 8080
@@ -21,3 +36,11 @@ mini-wsa:
     # PARTIAL: valid events are accepted (201) and the invalid ones are reported.
     batch-policy: ALL_OR_NOTHING
     max-batch-size: 1000
+
+  kafka:
+    topic: raw-events
+    partitions: 6
+    replicas: 1
+    # How long the API waits for Kafka to acknowledge a batch before answering 503.
+    # Longer than delivery.timeout.ms, so Kafka normally reports its own error first.
+    send-timeout: 15s

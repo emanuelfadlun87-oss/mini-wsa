@@ -6,8 +6,11 @@ import org.springframework.boot.test.context.SpringBootTest;
 /**
  * Starts the whole Spring context once, to catch wiring mistakes (a missing bean, bad config)
  * that unit tests with hand-built objects can't see.
+ *
+ * <p>No Kafka is needed: the producer only connects on the first send, and creating the topic
+ * at startup is turned off here (the Kafka integration test covers it).
  */
-@SpringBootTest
+@SpringBootTest(properties = "spring.kafka.admin.auto-create=false")
 class MiniWsaApplicationTest {
 
     @Test
