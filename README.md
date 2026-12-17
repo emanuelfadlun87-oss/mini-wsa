@@ -44,7 +44,7 @@ To move to another Maven version, change `distributionUrl` in that file, or run
 # start Kafka (wait until `docker compose ps` shows it as healthy)
 docker compose up -d
 
-# build and run the tests (they don't need Kafka)
+# build and run the tests (Docker must be running: the integration test starts its own Kafka)
 ./mvnw verify
 
 # run the API
@@ -62,6 +62,22 @@ To see what the API published:
 docker exec mini-wsa-kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 \
   --topic raw-events --from-beginning --property print.key=true
 ```
+
+## Tests
+
+`./mvnw verify` runs all of them.
+
+| Test | What it covers |
+|------|----------------|
+| `SecurityEventTest` | Domain records refuse missing required fields |
+| `EnumValueTest`, `IsoTimestampTest`, `IpAddressTest` | The custom validation annotations and their edge cases |
+| `EventValidatorTest` | Per-event errors with index, UTC timestamps, the 5-minute clock-skew rule |
+| `IngestControllerTest`, `IngestControllerPartialTest` | HTTP behaviour (201/400/413/415/503) with a mocked publisher |
+| `KafkaEventPublisherTest` | Message key, topic and JSON format; Kafka failures and timeouts |
+| `IngestKafkaIntegrationTest` | **End to end:** the whole app on a real port, publishing to a real Kafka started by [Testcontainers](https://testcontainers.com/). Checks key = clientIp, payload and `receivedAt`, 6 partitions, per-IP order, and that rejected requests publish nothing |
+
+The integration test uses the same Kafka image as `docker-compose.yml`. Testcontainers is pinned to 1.21.4
+in the root `pom.xml`, because the 1.21.3 that Spring Boot manages can't talk to Docker Engine 29.
 
 ## API
 
