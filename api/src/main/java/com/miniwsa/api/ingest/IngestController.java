@@ -1,5 +1,7 @@
 package com.miniwsa.api.ingest;
 
+import com.miniwsa.api.ingest.dto.IngestResponse;
+import com.miniwsa.api.ingest.dto.SecurityEventRequest;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.PostMapping;

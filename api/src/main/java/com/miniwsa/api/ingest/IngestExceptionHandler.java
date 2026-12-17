@@ -2,6 +2,8 @@ package com.miniwsa.api.ingest;
 
 import com.fasterxml.jackson.databind.JsonMappingException;
 import com.fasterxml.jackson.databind.exc.MismatchedInputException;
+import com.miniwsa.api.ingest.dto.ErrorResponse;
+import com.miniwsa.api.ingest.dto.ValidationError;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;

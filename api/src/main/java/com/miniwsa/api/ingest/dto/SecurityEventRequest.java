@@ -1,4 +1,4 @@
-package com.miniwsa.api.ingest;
+package com.miniwsa.api.ingest.dto;
 
 import com.miniwsa.api.validation.EnumValue;
 import com.miniwsa.api.validation.IpAddress;

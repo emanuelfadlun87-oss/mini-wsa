@@ -1,5 +1,6 @@
 package com.miniwsa.api.ingest;
 
+import com.miniwsa.api.ingest.publish.EventPublisher;
 import com.miniwsa.domain.SecurityEvent;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;

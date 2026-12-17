@@ -1,4 +1,4 @@
-package com.miniwsa.api.ingest;
+package com.miniwsa.api.ingest.publish;
 
 import com.miniwsa.domain.SecurityEvent;
 import org.slf4j.Logger;

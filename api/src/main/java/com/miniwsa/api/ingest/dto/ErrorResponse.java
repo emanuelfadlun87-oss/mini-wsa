@@ -1,4 +1,4 @@
-package com.miniwsa.api.ingest;
+package com.miniwsa.api.ingest.dto;
 
 import java.util.List;
 

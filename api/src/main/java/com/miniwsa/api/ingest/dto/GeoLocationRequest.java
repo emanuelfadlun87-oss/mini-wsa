@@ -1,4 +1,4 @@
-package com.miniwsa.api.ingest;
+package com.miniwsa.api.ingest.dto;
 
 /**
  * The optional {@code geoLocation} object of an incoming event.
