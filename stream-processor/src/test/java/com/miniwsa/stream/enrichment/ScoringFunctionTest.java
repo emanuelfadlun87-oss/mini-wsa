@@ -1,5 +1,7 @@
-package com.miniwsa.stream;
+package com.miniwsa.stream.enrichment;
 
+import com.miniwsa.stream.source.RawEventParser;
+import com.miniwsa.stream.TestEvents;
 import com.miniwsa.domain.enrichment.RepeatOffenderWindow;
 import org.apache.spark.api.java.Optional;
 import org.apache.spark.sql.Encoders;

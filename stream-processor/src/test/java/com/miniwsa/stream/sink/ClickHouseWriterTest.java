@@ -1,5 +1,8 @@
-package com.miniwsa.stream;
+package com.miniwsa.stream.sink;
 
+import com.miniwsa.stream.enrichment.EnrichedEventSchema;
+import com.miniwsa.stream.ClickHouseTestSupport;
+import com.miniwsa.stream.TestEvents;
 import com.miniwsa.domain.Action;
 import com.miniwsa.domain.Category;
 import com.miniwsa.domain.GeoLocation;

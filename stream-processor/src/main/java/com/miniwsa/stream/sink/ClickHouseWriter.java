@@ -1,4 +1,4 @@
-package com.miniwsa.stream;
+package com.miniwsa.stream.sink;
 
 import org.apache.spark.api.java.function.VoidFunction2;
 import org.apache.spark.sql.Dataset;
@@ -20,7 +20,7 @@ import org.apache.spark.sql.SaveMode;
  */
 public final class ClickHouseWriter implements VoidFunction2<Dataset<Row>, Long> {
 
-    static final String TABLE = "security_events";
+    private static final String TABLE = "security_events";
     private static final String DRIVER = "com.clickhouse.jdbc.Driver";
 
     private final String url;

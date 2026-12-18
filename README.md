@@ -108,6 +108,16 @@ docker exec mini-wsa-kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-
 `stream-processor` is a Spark Structured Streaming job. It reads the `raw-events` topic in micro-batches (one
 per second), enriches the events and writes them to the ClickHouse table `security_events`.
 
+The code is grouped by pipeline stage, so dependencies only point one way (source → enrichment → sink), and
+`StreamProcessorApp` wires the stages together:
+
+| Package (`com.miniwsa.stream.`) | Classes |
+|---------------------------------|---------|
+| *(root)* | `StreamProcessorApp` (`main()`, builds and starts the query), `StreamProcessorConfig`, `ProgressLogger` |
+| `source` | `RawEventSchema`, `RawEventParser`: Kafka records → event rows |
+| `enrichment` | `EnrichmentPipeline`, `ScoringFunction`, `EnrichedEventSchema`: dedup, per-IP state, scoring |
+| `sink` | `ClickHouseWriter`: enriched rows → ClickHouse |
+
 ```
 Kafka raw-events
   → parse JSON with an explicit schema                       RawEventParser, RawEventSchema

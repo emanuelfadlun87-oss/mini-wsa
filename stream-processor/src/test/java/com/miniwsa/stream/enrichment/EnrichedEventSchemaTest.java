@@ -1,4 +1,4 @@
-package com.miniwsa.stream;
+package com.miniwsa.stream.enrichment;
 
 import com.miniwsa.domain.Action;
 import com.miniwsa.domain.Category;

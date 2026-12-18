@@ -1,5 +1,8 @@
 package com.miniwsa.stream;
 
+import com.miniwsa.stream.sink.ClickHouseWriter;
+import com.miniwsa.stream.enrichment.EnrichmentPipeline;
+import com.miniwsa.stream.source.RawEventParser;
 import org.apache.spark.sql.Dataset;
 import org.apache.spark.sql.Row;
 import org.apache.spark.sql.SparkSession;

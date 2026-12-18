@@ -1,4 +1,4 @@
-package com.miniwsa.stream;
+package com.miniwsa.stream.enrichment;
 
 import com.miniwsa.domain.GeoLocation;
 import com.miniwsa.domain.Rule;

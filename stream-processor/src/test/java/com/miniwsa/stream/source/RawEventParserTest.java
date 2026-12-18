@@ -1,4 +1,4 @@
-package com.miniwsa.stream;
+package com.miniwsa.stream.source;
 
 import org.apache.spark.sql.Dataset;
 import org.apache.spark.sql.Encoders;

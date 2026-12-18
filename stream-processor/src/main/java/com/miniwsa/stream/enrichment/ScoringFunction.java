@@ -1,5 +1,6 @@
-package com.miniwsa.stream;
+package com.miniwsa.stream.enrichment;
 
+import com.miniwsa.stream.source.RawEventParser;
 import com.miniwsa.domain.SecurityEvent;
 import com.miniwsa.domain.enrichment.EnrichedEvent;
 import com.miniwsa.domain.enrichment.RepeatOffenderWindow;

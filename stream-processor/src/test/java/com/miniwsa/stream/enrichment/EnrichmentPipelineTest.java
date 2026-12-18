@@ -1,5 +1,7 @@
-package com.miniwsa.stream;
+package com.miniwsa.stream.enrichment;
 
+import com.miniwsa.stream.TestEvents;
+import com.miniwsa.stream.source.RawEventSchema;
 import org.apache.spark.sql.Row;
 import org.apache.spark.sql.SparkSession;
 import org.apache.spark.sql.streaming.StreamingQuery;
