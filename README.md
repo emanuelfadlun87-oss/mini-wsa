@@ -605,6 +605,7 @@ ClickHouse with [Testcontainers](https://testcontainers.com/), using the same im
 | `SamplesQueryTest` | Every filter is optional; `limit` 1–100, `offset` 0–10,000, `from` before `to` |
 | `SamplesRepositoryTest` | The samples SQL against a real ClickHouse: every column read back into the domain `EnrichedEvent` (empty optional fields as `null`), newest first with `eventId` breaking ties, each filter and their combination, `[from, to)` with either end optional, consecutive pages covering every event once with the same total, an offset past the end, an event stored twice listed once |
 | `SamplesControllerTest` | HTTP behaviour of `GET /v1/events/samples` with a mocked repository: every field in the ingest shape plus `receivedAt`, `attackType`, `threatScore`; empty optional fields left out; defaults (`limit` 20, `offset` 0); every filter passed on; each end of the range optional; every bad parameter in one 400; the bounds of `limit` and `offset`; 503 |
+| `SamplesIntegrationTest` | **The whole query API** on a real port, reading a real ClickHouse: a stored event with every field over HTTP, all five filters together, paging through every event once newest first (a duplicate listed once), a `+02:00` offset, a 400 |
 
 **`stream-processor`: enrichment and storage**
 
