@@ -591,7 +591,7 @@ ClickHouse with [Testcontainers](https://testcontainers.com/), using the same im
 | `KafkaEventPublisherTest` | Message key, topic and JSON format; Kafka failures and timeouts |
 | `IngestKafkaIntegrationTest` | **The whole API** on a real port, publishing to a real Kafka. Checks key = clientIp, payload and `receivedAt`, 6 partitions, per-IP order, and that rejected requests publish nothing |
 
-**`query-api`: stats**
+**`query-api`: stats and samples**
 
 | Test | What it covers |
 |------|----------------|
@@ -602,6 +602,8 @@ ClickHouse with [Testcontainers](https://testcontainers.com/), using the same im
 | `StatsSummaryResponseTest` | Averages rounded to one decimal, half-up |
 | `QueryApiWithoutClickHouseTest` | The whole query API with ClickHouse unreachable: it starts, answers 503 with `Retry-After`, liveness is `UP` and the full health shows `db` `DOWN` |
 | `StatsIntegrationTest` | **The whole query API** on a real port, reading a real ClickHouse (same image and init script as compose). Checks the full JSON for one configuration (a duplicate row counted once, another configuration and an event at `to` left out, ties ordered by name), all configurations, a `+02:00` offset, the top-10 limit, an empty range and a 400 |
+| `SamplesQueryTest` | Every filter is optional; `limit` 1–100, `offset` 0–10,000, `from` before `to` |
+| `SamplesRepositoryTest` | The samples SQL against a real ClickHouse: every column read back into the domain `EnrichedEvent` (empty optional fields as `null`), newest first with `eventId` breaking ties, each filter and their combination, `[from, to)` with either end optional, consecutive pages covering every event once with the same total, an offset past the end, an event stored twice listed once |
 
 **`stream-processor`: enrichment and storage**
 

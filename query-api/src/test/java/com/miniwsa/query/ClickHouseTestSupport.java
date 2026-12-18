@@ -1,5 +1,7 @@
 package com.miniwsa.query;
 
+import com.miniwsa.domain.SecurityEvent;
+import com.miniwsa.domain.enrichment.EnrichedEvent;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.containers.GenericContainer;
@@ -62,5 +64,24 @@ public final class ClickHouseTestSupport {
                         """,
                 eventId, timestamp.toEpochMilli(), timestamp.plusSeconds(1).toEpochMilli(), configId, clientIp,
                 path, category, action, threatScore);
+    }
+
+    /** Inserts one enriched event with every column, the way the stream processor stores it (one INSERT, one part). */
+    public static void insert(JdbcTemplate jdbc, EnrichedEvent enriched) {
+        SecurityEvent e = enriched.event();
+        jdbc.update("""
+                        INSERT INTO security_events
+                            (event_id, timestamp, received_at, config_id, policy_id, client_ip, hostname, path, method,
+                             status_code, user_agent, rule_id, rule_name, rule_message, severity, category, action,
+                             country, city, request_size, response_size, attack_type, threat_score)
+                        VALUES (?, fromUnixTimestamp64Milli(?, 'UTC'), fromUnixTimestamp64Milli(?, 'UTC'),
+                                ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                e.eventId(), e.timestamp().toEpochMilli(), e.receivedAt().toEpochMilli(), e.configId(), e.policyId(),
+                e.clientIp(), e.hostname(), e.path(), e.method(), e.statusCode(), e.userAgent(), e.rule().id(),
+                e.rule().name(), e.rule().message(), e.rule().severity().name(), e.rule().category().name(),
+                e.action().name(), e.geoLocation() == null ? null : e.geoLocation().country(),
+                e.geoLocation() == null ? null : e.geoLocation().city(), e.requestSize(), e.responseSize(),
+                enriched.attackType(), enriched.threatScore());
     }
 }
