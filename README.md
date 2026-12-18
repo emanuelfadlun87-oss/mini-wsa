@@ -3,14 +3,56 @@
 A mini security analytics pipeline: it ingests security events (DLRs), classifies and scores them,
 stores them, and exposes analytics through a REST API.
 
-> Work in progress. This README grows with each milestone.
+> **Status (v0.2-enrichment):** ingestion, enrichment and storage run end to end. The stats and samples APIs
+> (v0.3, v0.4) and the data generator (v0.5) come next.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    clients["Clients<br/>(edge, data generator)"] -->|"POST /v1/events/ingest"| api["Ingest API<br/>Spring Boot"]
+    api -->|"key = clientIp<br/>acks=all"| kafka[("Kafka<br/>raw-events<br/>6 partitions")]
+    kafka --> stream["Stream processor<br/>Spark Structured Streaming"]
+    stream -->|"one INSERT per<br/>micro-batch"| clickhouse[("ClickHouse<br/>security_events")]
+    clickhouse -.->|"SQL"| stats["Stats and samples APIs<br/>(v0.3, v0.4)"]
+```
+
+1. **Ingest API** (`api`, Spring Boot): validates each event, adds `receivedAt`, and publishes it to Kafka. It
+   answers 201 only after Kafka has stored every event of the request. It keeps no state, so it can run as
+   several instances behind a load balancer.
+2. **Kafka** (`raw-events`): the buffer between ingestion and processing. The API keeps accepting events when
+   the processing side is slow or down, and the events can be read again after a failure.
+3. **Stream processor** (`stream-processor`, Spark): reads Kafka in micro-batches of one second, drops
+   duplicates, classifies each event, computes its threat score with a per-IP repeat-offender window kept as
+   Spark state, and writes the enriched rows to ClickHouse.
+4. **ClickHouse**: stores the enriched events for fast time-range aggregations. The stats and samples APIs
+   will query it with SQL.
+
+An event is typically in ClickHouse 1–2 seconds after the API's 201.
+
+**Key decisions**
+
+- **Asynchronous processing.** The API doesn't score events itself: scoring needs each IP's recent history,
+  and the API has several stateless instances. Spark keeps that history per IP, partitioned by key.
+- **Kafka key = `clientIp`.** Each IP's events stay in order in one partition, and the load spreads over the
+  partitions. The repeat-offender rule is per IP, so Spark groups by the same key.
+- **The rules are plain Java** (`domain`: `AttackClassifier`, `ThreatScorer`, `RepeatOffenderWindow`), tested
+  without Spark. The Spark job only feeds them events and stores their state.
+- **Spark runs as its own program**, not inside Spring Boot: the two need different versions of the same
+  libraries, and they scale and fail independently.
+- **At-least-once, made harmless by `eventId`.** Events can be sent twice (client retries, replayed
+  micro-batches); Spark drops copies within its watermark, and ClickHouse's `ReplacingMergeTree` keeps one copy
+  of any that get through. See *Retries and duplicates* in [API](#api).
+- **Event time, not arrival time.** The 10-minute repeat-offender window uses the event's `timestamp`.
+  Spark's watermark decides how long to wait for late events (10 minutes).
 
 ## Tech stack
 
 - Java 21, Spring Boot 3.5 (REST API)
 - Apache Kafka (ingestion buffer: the API publishes accepted events to the `raw-events` topic)
 - Apache Spark 4.3 Structured Streaming (the stream processor: dedup, classification and threat scoring)
-- ClickHouse (analytics storage); the stream processor that fills it is coming in v0.2
+- ClickHouse 26.8 (analytics storage)
+- Docker Compose (the whole system with one command)
 
 ## Project layout
 
@@ -26,18 +68,6 @@ stores them, and exposes analytics through a REST API.
 - Java 21 or newer, to build and run the tests or the apps on your machine (the code targets Java 21)
 
 You don't need Maven installed: the project includes the Maven wrapper (see below).
-
-## Maven wrapper
-
-The build uses the [Maven wrapper](https://maven.apache.org/wrapper/), so everyone builds with the same Maven version.
-
-- `mvnw` (macOS/Linux) and `mvnw.cmd` (Windows) are used in place of `mvn`, and take the same arguments.
-- `.mvn/wrapper/maven-wrapper.properties` pins the Maven version (currently 3.9.16). It stays on the 3.9 line
-  because the Maven import in IntelliJ IDEA 2026.2 fails with Maven 3.10.
-- On the first run, the wrapper downloads that version into `~/.m2/wrapper/` and reuses it afterwards.
-
-To move to another Maven version, change `distributionUrl` in that file, or run
-`./mvnw wrapper:wrapper -Dmaven=<version>`.
 
 ## Build and run
 
@@ -102,6 +132,154 @@ To see what the API published:
 docker exec mini-wsa-kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 \
   --topic raw-events --from-beginning --property print.key=true
 ```
+
+## Maven wrapper
+
+The build uses the [Maven wrapper](https://maven.apache.org/wrapper/), so everyone builds with the same Maven version.
+
+- `mvnw` (macOS/Linux) and `mvnw.cmd` (Windows) are used in place of `mvn`, and take the same arguments.
+- `.mvn/wrapper/maven-wrapper.properties` pins the Maven version (currently 3.9.16). It stays on the 3.9 line
+  because the Maven import in IntelliJ IDEA 2026.2 fails with Maven 3.10.
+- On the first run, the wrapper downloads that version into `~/.m2/wrapper/` and reuses it afterwards.
+
+To move to another Maven version, change `distributionUrl` in that file, or run
+`./mvnw wrapper:wrapper -Dmaven=<version>`.
+
+## API
+
+### `POST /v1/events/ingest`
+
+Accepts one event (a JSON object) or a batch (a JSON array, at most 1,000 events).
+
+```bash
+curl -i http://localhost:8080/v1/events/ingest \
+  -H 'Content-Type: application/json' \
+  -d '{
+    "eventId": "evt-00132",
+    "timestamp": "2026-05-20T14:32:10Z",
+    "configId": 14227,
+    "clientIp": "203.0.113.42",
+    "hostname": "www.example.com",
+    "path": "/api/v1/login",
+    "method": "POST",
+    "rule": { "id": "950001", "severity": "CRITICAL", "category": "INJECTION" },
+    "action": "DENY"
+  }'
+```
+
+**201 Created:** each accepted event with its server-side `receivedAt`. A 201 means every event
+is stored in Kafka: the API waits for Kafka's acknowledgement before answering.
+
+```json
+{ "accepted": 1, "events": [ { "eventId": "evt-00132", "receivedAt": "2026-05-20T14:32:11.204Z" } ] }
+```
+
+**400 Bad Request:** every problem, per event and per field.
+
+```json
+{ "errors": [
+  { "index": 0, "eventId": "evt-00132", "field": "clientIp", "message": "must be a valid IPv4 or IPv6 address" },
+  { "index": 0, "eventId": "evt-00132", "field": "rule.severity", "message": "must be one of CRITICAL, HIGH, MEDIUM, LOW" }
+] }
+```
+
+Errors are sorted by event, then by field.
+
+| Status | When |
+|--------|------|
+| 201 | All events are valid (or, with the `PARTIAL` policy, at least one is) |
+| 400 | A validation error, an empty array, or a body that isn't valid JSON |
+| 413 | More than 1,000 events in one request |
+| 415 | `Content-Type` isn't `application/json` |
+| 503 | Kafka didn't store the events in time; retry after the `Retry-After` header (5 s) |
+
+**Validation rules**
+
+- Required: `eventId`, `timestamp`, `configId`, `clientIp`, `hostname`, `path`, `method`,
+  `rule.id`, `rule.severity`, `rule.category`, `action`. The other fields are optional.
+- `timestamp`: ISO-8601 with `Z` or an offset (stored in UTC), at most 5 minutes in the future.
+- `rule.severity`, `rule.category`, `action`: exact enum values, case-sensitive (`deny` is rejected).
+- `clientIp`: an IPv4 or IPv6 address.
+- `statusCode`, `requestSize`, `responseSize`: zero or more.
+
+**Batch policy** (`mini-wsa.ingest.batch-policy` in `application.yml`)
+
+- `ALL_OR_NOTHING` (default): one invalid event rejects the whole batch, and nothing is accepted.
+- `PARTIAL`: valid events are accepted (201), and the invalid ones are listed under `errors` in the same response.
+
+**Publishing to Kafka**
+
+- Each event becomes one message on `raw-events`, with **key = `clientIp`** and the event as JSON
+  (times as ISO-8601 UTC strings). Equal keys go to the same partition, so each IP's events stay in order.
+- The producer is **idempotent** with `acks=all`: a retried send is still written only once, and a send
+  counts only when every in-sync replica has it.
+- A batch isn't atomic: see below.
+
+**Retries and duplicates**
+
+If Kafka fails partway through a batch, some events may already be stored, and the client still gets 503
+(it isn't told which ones). Nothing is lost, but a retry stores those events a second time. The pipeline is
+**at-least-once**, and duplicates are removed later by `eventId`, so each event is counted once:
+
+1. **In the stream processor:** `dropDuplicatesWithinWatermark(eventId)` drops copies that arrive within the
+   watermark window, *before* threat scoring, so duplicates don't inflate the repeat-offender count.
+2. **In ClickHouse:** a `ReplacingMergeTree`, whose sorting key ends with `event_id`, catches copies that
+   arrive later, and queries read with `FINAL` (or `LIMIT 1 BY event_id`) so they don't double-count before
+   background merges run.
+
+Rules for clients:
+
+- **On 503, retry the whole batch with the same `eventId`s.** Dedup relies on them: an event resent
+  with a new id is a new event.
+- Wait at least `Retry-After` seconds before retrying.
+- A 400 or 413 is not worth retrying unchanged: fix the request first. Nothing was published.
+
+Why not make batches atomic? Kafka transactions could do it, but they add latency and complexity, and every
+consumer must read in `read_committed` mode. Dedup in the API wouldn't work either: with several API
+instances, a retry can reach a different instance. Making retries harmless is simpler and works at any scale.
+
+## Classification and threat scoring
+
+The stream processor enriches every event with an `attackType` and a `threatScore`. The rules are plain Java in
+`domain/src/main/java/com/miniwsa/domain/enrichment/`, and Spark calls them for each event.
+
+**Attack type** (`AttackClassifier`), from `rule.category`:
+
+| `rule.category` | `attackType` |
+|-----------------|--------------|
+| `INJECTION` | SQL/Command Injection |
+| `XSS` | Cross-Site Scripting |
+| `PROTOCOL_VIOLATION` | Protocol Anomaly |
+| `DATA_LEAKAGE` | Data Exfiltration |
+| `BOT` | Bot Activity |
+| `DOS` | Denial of Service |
+| `RATE_LIMIT` | Rate Limiting |
+
+**Threat score** (`ThreatScorer`), an integer from 0 to 100, the sum of:
+
+| Part | Points |
+|------|--------|
+| `rule.severity` | `CRITICAL` 40, `HIGH` 30, `MEDIUM` 20, `LOW` 10 |
+| `action` | `DENY` +20, `ALERT` +10, `MONITOR` +0 |
+| Sensitive path: `path` contains `/admin` or `/login` | +15 (once, even if it has both) |
+| Repeat offender: more than 5 earlier events from the same `clientIp` in the last 10 minutes | +15 |
+
+capped at 100. For example, `CRITICAL` + `DENY` + `/login` + repeat offender = 40 + 20 + 15 + 15 = **90**,
+which is also the highest possible score today, so the cap never applies yet.
+
+How the rules are read:
+
+- **Path match:** a literal, case-sensitive substring, anywhere in the path: `/api/v1/login` and
+  `/administrator` count, `/Admin` doesn't.
+- **Repeat offender** (`RepeatOffenderWindow`): an event at time *t* counts the events from the same IP already
+  seen with a timestamp in **[*t* − 10 min, *t*]**. Exactly 10 minutes older still counts, and so do events
+  with the same timestamp. The event doesn't count itself, so "more than 5 events exist" means the **7th**
+  event in 10 minutes is the first to get the bonus.
+- **Per `clientIp`, across all configurations:** an IP attacking several customers is one repeat offender.
+- **Event time:** the window uses the events' `timestamp`, not when they arrived. A late event (within the
+  watermark) is scored with the events older than it; it doesn't change the scores already given to newer
+  events. See [Known limitations](#known-limitations).
+- `statusCode`, `geoLocation` and the other fields don't affect the score.
 
 ## Stream processor
 
@@ -191,9 +369,45 @@ From an IDE, run `StreamProcessorApp` with the `--add-opens` flags listed in `st
 (property `spark.add-opens`) as VM options. On Java 24 and newer, the JVM prints warnings about
 `sun.misc.Unsafe`, which Spark's libraries still use; they're harmless.
 
-## ClickHouse
+## Storage: ClickHouse
 
-`docker compose up -d` also starts ClickHouse 26.8 (LTS). On its first start it runs
+**Choice: ClickHouse**, a columnar database built for analytics on large, append-only event data.
+
+The workload fits it closely:
+
+- **Events are only appended**, never updated: ClickHouse's strength.
+- **Every query is an aggregation over a time range**: counts by category and action, average scores,
+  top 10 attackers and paths, counts per time bucket (`toStartOfInterval`). A column store reads only the
+  columns a query needs, compressed, and processes them in vectorized batches: aggregating millions of rows
+  takes milliseconds to seconds.
+- **The sorting key matches the queries**: `ORDER BY (config_id, timestamp, event_id)` lets the primary
+  index skip everything outside the requested configuration and time range.
+- **Dedup is built in**: `ReplacingMergeTree` collapses rows with the same key, the safety net for
+  at-least-once delivery.
+- **It scales out**: shards and replicas, with `Distributed` tables over them, for the "big data" version.
+- **It's simple to run here**: one container, SQL, a JDBC driver.
+
+**Alternatives considered**
+
+| Option | Why not here |
+|--------|--------------|
+| **Spark + Delta Lake** (a lakehouse) | Akamai's real WSA works this way, according to a public Databricks case study (Kafka, about 10 GB/s, petabytes). Excellent as the system of record, but a REST API needs a low-latency query engine in front of it; too heavy for this project |
+| **Apache Druid / Pinot** | Real-time OLAP, close to ClickHouse in what they do, but several services to run (brokers, historicals, controllers, ZooKeeper or similar) |
+| **Elasticsearch / OpenSearch** | Great for search; heavy aggregations cost more memory and hardware, and top-N (terms) aggregations are approximate across shards |
+| **Cassandra** | Fast writes, but no ad-hoc `GROUP BY`: each query shape needs its own pre-aggregated table |
+| **PostgreSQL / TimescaleDB** | Easiest to start with, but scans and writes are limited to a single node at this scale |
+
+**In production**, I'd combine the two worlds: a lakehouse (Delta Lake or Iceberg) as the system of record,
+holding all history cheaply, and ClickHouse as the serving layer for recent data (with a `TTL`), behind the
+APIs.
+
+**Trade-offs to know:** ClickHouse has no transactions or unique constraints, so dedup is eventual (`FINAL`
+costs some query time); it prefers few large inserts to many small ones; updates and deletes are expensive
+(fine for immutable events).
+
+**Table design** (`clickhouse/init/01-security-events.sql`)
+
+Compose runs ClickHouse 26.8 (LTS). On its first start it runs
 `clickhouse/init/01-security-events.sql`, which creates the database `mini_wsa` and the table
 `security_events`: the enriched events, one row per event.
 
@@ -203,6 +417,10 @@ From an IDE, run `StreamProcessorApp` with the `--add-opens` flags listed in `st
 - **`PARTITION BY toYYYYMMDD(timestamp)`**: one partition per day, so time-range queries skip whole days and
   old data can be dropped cheaply. Copies of an event share its timestamp, so they're in the same partition.
 - **The sorting key starts with `config_id, timestamp`**, which matches how the stats and samples APIs filter.
+- **Column types:** `DateTime64(3, 'UTC')` for times (milliseconds, explicit time zone); `LowCardinality(String)`
+  for columns with few distinct values (severity, category, action, attack type, hostname), stored as a
+  dictionary: compact and fast to group by. They're plain strings rather than `Enum8`, so a new category needs
+  no `ALTER TABLE`. Column names are `snake_case`; the stream processor maps the JSON's camelCase to them.
 
 Query it over HTTP (local credentials `mini_wsa` / `mini_wsa`):
 
@@ -216,120 +434,55 @@ The init script runs only when the data volume is empty. After changing it, recr
 
 ## Tests
 
-`./mvnw verify` runs all of them.
+`./mvnw verify` runs all of them (Docker must be running: the integration tests start their own Kafka and
+ClickHouse with [Testcontainers](https://testcontainers.com/), using the same images as `docker-compose.yml`).
+
+**`domain`: the rules, plain Java**
 
 | Test | What it covers |
 |------|----------------|
 | `SecurityEventTest` | Domain records refuse missing required fields |
+| `AttackClassifierTest` | Every category maps to its attack type; a missing category is refused |
+| `ThreatScorerTest` | Every severity and action, sensitive paths (`/admin`, `/login`, both, neither, other case), the repeat-offender bonus, the lowest (10) and highest (90) scores, the cap at 100 |
+| `RepeatOffenderWindowTest` | The 7th event in 10 minutes is the first repeat offender; exactly 10 minutes old counts, 10 minutes + 1 ms doesn't; same timestamps; late events; eviction; serialization; a 10,000-event burst |
+| `EnrichedEventTest` | Attack type and score together; scores outside 0–100 are refused |
+
+**`api`: ingestion**
+
+| Test | What it covers |
+|------|----------------|
 | `EnumValueTest`, `IsoTimestampTest`, `IpAddressTest` | The custom validation annotations and their edge cases |
 | `EventValidatorTest` | Per-event errors with index, UTC timestamps, the 5-minute clock-skew rule |
 | `IngestControllerTest`, `IngestControllerPartialTest` | HTTP behaviour (201/400/413/415/503) with a mocked publisher |
 | `KafkaEventPublisherTest` | Message key, topic and JSON format; Kafka failures and timeouts |
-| `RawEventParserTest` | The stream processor's JSON parsing, on a local Spark: every field, null and missing optional fields, microsecond timestamps, messages that aren't events |
-| `EnrichedEventSchemaTest` | Every value lands in its ClickHouse column |
+| `IngestKafkaIntegrationTest` | **The whole API** on a real port, publishing to a real Kafka. Checks key = clientIp, payload and `receivedAt`, 6 partitions, per-IP order, and that rejected requests publish nothing |
+
+**`stream-processor`: enrichment and storage**
+
+| Test | What it covers |
+|------|----------------|
+| `RawEventParserTest` | JSON parsing on a local Spark: every field, null and missing optional fields, microsecond timestamps, messages that aren't events |
 | `ScoringFunctionTest` | The per-IP function with Spark's `TestGroupState`: the 7th event gets the bonus, events sorted by time, state carried to the next batch, eviction, timeout, invalid events skipped |
 | `EnrichmentPipelineTest` | The real streaming pipeline in micro-batches (JSON files as the source, an in-memory sink): per-IP state across batches, duplicates in the same and in later batches, events older than the watermark dropped |
-| `ClickHouseWriterTest` | Writes batches to a real ClickHouse (Testcontainers, same image and init script as compose) and reads them back: every column, exact timestamps, nulls, a replayed batch stored once |
+| `EnrichedEventSchemaTest` | Every value lands in its ClickHouse column |
+| `ClickHouseWriterTest` | Writes batches to a real ClickHouse (same init script as compose) and reads them back: every column, exact timestamps, nulls, a replayed batch stored once |
 | `StreamProcessorConfigTest` | Defaults, environment variables, password not in `toString` |
-| `EndToEndTest` | **The whole stream processor:** real Kafka and ClickHouse (Testcontainers), the app's real streaming query. Messages published like the API does; checks a retried event is stored once, the 7th event from an IP is the first with the bonus, another IP keeps its own window, and after a restart with the same checkpoint nothing is reprocessed and the IP's window is kept |
-| `IngestKafkaIntegrationTest` | **End to end:** the whole app on a real port, publishing to a real Kafka started by [Testcontainers](https://testcontainers.com/). Checks key = clientIp, payload and `receivedAt`, 6 partitions, per-IP order, and that rejected requests publish nothing |
+| `EndToEndTest` | **The whole stream processor** against real Kafka and ClickHouse, with the app's real streaming query. Messages published like the API does; a retried event is stored once, the 7th event from an IP is the first with the bonus, another IP keeps its own window, and after a restart with the same checkpoint nothing is reprocessed and the window is kept |
 
-The integration test uses the same Kafka image as `docker-compose.yml`. Testcontainers is pinned to 1.21.4
-in the root `pom.xml`, because the 1.21.3 that Spring Boot manages can't talk to Docker Engine 29.
+Testcontainers is pinned to 1.21.4, because the 1.21.3 that Spring Boot manages can't talk to Docker Engine 29.
 
-## API
+## Assumptions
 
-### `POST /v1/events/ingest`
+Where the assignment leaves room, these are the choices made (the defaults can be changed in configuration):
 
-Accepts one event (a JSON object) or a batch (a JSON array, at most 1,000 events).
-
-```bash
-curl -i http://localhost:8080/v1/events/ingest \
-  -H 'Content-Type: application/json' \
-  -d '{
-    "eventId": "evt-00132",
-    "timestamp": "2026-05-20T14:32:10Z",
-    "configId": 14227,
-    "clientIp": "203.0.113.42",
-    "hostname": "www.example.com",
-    "path": "/api/v1/login",
-    "method": "POST",
-    "rule": { "id": "950001", "severity": "CRITICAL", "category": "INJECTION" },
-    "action": "DENY"
-  }'
-```
-
-**201 Created:** each accepted event with its server-side `receivedAt`. A 201 means every event
-is stored in Kafka: the API waits for Kafka's acknowledgement before answering.
-
-```json
-{ "accepted": 1, "events": [ { "eventId": "evt-00132", "receivedAt": "2026-05-20T14:32:11.204Z" } ] }
-```
-
-**400 Bad Request:** every problem, per event and per field.
-
-```json
-{ "errors": [
-  { "index": 0, "eventId": "evt-00132", "field": "clientIp", "message": "must be a valid IPv4 or IPv6 address" },
-  { "index": 0, "eventId": "evt-00132", "field": "rule.severity", "message": "must be one of CRITICAL, HIGH, MEDIUM, LOW" }
-] }
-```
-
-Errors are sorted by event, then by field.
-
-| Status | When |
-|--------|------|
-| 201 | All events are valid (or, with the `PARTIAL` policy, at least one is) |
-| 400 | A validation error, an empty array, or a body that isn't valid JSON |
-| 413 | More than 1,000 events in one request |
-| 415 | `Content-Type` isn't `application/json` |
-| 503 | Kafka didn't store the events in time; retry after the `Retry-After` header (5 s) |
-
-**Validation rules**
-
-- Required: `eventId`, `timestamp`, `configId`, `clientIp`, `hostname`, `path`, `method`,
-  `rule.id`, `rule.severity`, `rule.category`, `action`. The other fields are optional.
-- `timestamp`: ISO-8601 with `Z` or an offset (stored in UTC), at most 5 minutes in the future.
-- `rule.severity`, `rule.category`, `action`: exact enum values, case-sensitive (`deny` is rejected).
-- `clientIp`: an IPv4 or IPv6 address.
-- `statusCode`, `requestSize`, `responseSize`: zero or more.
-
-**Batch policy** (`mini-wsa.ingest.batch-policy` in `application.yml`)
-
-- `ALL_OR_NOTHING` (default): one invalid event rejects the whole batch, and nothing is accepted.
-- `PARTIAL`: valid events are accepted (201), and the invalid ones are listed under `errors` in the same response.
-
-**Publishing to Kafka**
-
-- Each event becomes one message on `raw-events`, with **key = `clientIp`** and the event as JSON
-  (times as ISO-8601 UTC strings). Equal keys go to the same partition, so each IP's events stay in order.
-- The producer is **idempotent** with `acks=all`: a retried send is still written only once, and a send
-  counts only when every in-sync replica has it.
-- A batch isn't atomic: see below.
-
-**Retries and duplicates**
-
-If Kafka fails partway through a batch, some events may already be stored, and the client still gets 503
-(it isn't told which ones). Nothing is lost, but a retry stores those events a second time. The pipeline is
-**at-least-once**, and duplicates are removed later by `eventId`, so each event is counted once:
-
-1. **In the stream processor:** `dropDuplicatesWithinWatermark(eventId)` drops copies that arrive within the
-   watermark window, *before* threat scoring, so duplicates don't inflate the repeat-offender count.
-2. **In ClickHouse:** a `ReplacingMergeTree` keyed on `eventId` catches copies that arrive later, and queries
-   read with `FINAL` (or `LIMIT 1 BY eventId`) so they don't double-count before background merges run.
-
-(Both steps arrive with the stream processor in v0.2; today the API only publishes to Kafka.)
-
-Rules for clients:
-
-- **On 503, retry the whole batch with the same `eventId`s.** Dedup relies on them: an event resent
-  with a new id is a new event.
-- Wait at least `Retry-After` seconds before retrying.
-- A 400 or 413 is not worth retrying unchanged: fix the request first. Nothing was published.
-
-Why not make batches atomic? Kafka transactions could do it, but they add latency and complexity, and every
-consumer must read in `read_committed` mode. Dedup in the API wouldn't work either: with several API
-instances, a retry can reach a different instance. Making retries harmless is simpler and works at any scale.
+- **Batches are all-or-nothing** by default: one invalid event rejects the request (400). The `PARTIAL` policy
+  accepts the valid events instead.
+- **The repeat-offender window uses the event `timestamp`**, not `receivedAt`, with a 10-minute grace period
+  for late events (the watermark).
+- **Required and optional fields** are as listed under [Validation rules](#api).
+- **Ingestion is idempotent on `eventId`**: a client may resend an event, and it's counted once.
+- **Processing is asynchronous**: a 201 means the events are stored in Kafka; they're enriched and visible in
+  ClickHouse about 1–2 seconds later.
 
 ## Known limitations
 
