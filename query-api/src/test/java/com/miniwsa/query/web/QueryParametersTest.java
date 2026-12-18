@@ -1,6 +1,7 @@
 package com.miniwsa.query.web;
 
 import com.miniwsa.common.error.ValidationError;
+import com.miniwsa.domain.Action;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -66,6 +67,38 @@ class QueryParametersTest {
         params.checkRange(null, Instant.parse("2026-05-20T14:00:00Z"));
 
         assertThatCode(params::throwIfInvalid).doesNotThrowAnyException();
+    }
+
+    @Test
+    void readsAnEnumByItsExactName() {
+        assertThat(params.enumValue("action", "DENY", Action.class)).isEqualTo(Action.DENY);
+        assertThat(params.enumValue("action", null, Action.class)).isNull();
+        assertThatCode(params::throwIfInvalid).doesNotThrowAnyException();
+    }
+
+    @Test
+    void rejectsAnEnumInTheWrongCaseAndListsTheAllowedValues() {
+        assertThat(params.enumValue("action", "deny", Action.class)).isNull();
+
+        assertThat(errors()).containsExactly(
+                ValidationError.ofParameter("action", "must be one of DENY, ALERT, MONITOR"));
+    }
+
+    @Test
+    void readsANumberInRangeOrTheDefault() {
+        assertThat(params.integer("limit", "50", 20, 1, 100)).isEqualTo(50);
+        assertThat(params.integer("limit", "1", 20, 1, 100)).isEqualTo(1);
+        assertThat(params.integer("limit", "100", 20, 1, 100)).isEqualTo(100);
+        assertThat(params.integer("limit", null, 20, 1, 100)).isEqualTo(20);
+        assertThatCode(params::throwIfInvalid).doesNotThrowAnyException();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0", "101", "-5", "abc", "2.5", "99999999999"})
+    void rejectsANumberOutOfRangeOrNotWhole(String value) {
+        params.integer("limit", value, 20, 1, 100);
+
+        assertThat(errors()).containsExactly(ValidationError.ofParameter("limit", "must be a whole number from 1 to 100"));
     }
 
     private List<ValidationError> errors() {

@@ -5,7 +5,9 @@ import com.miniwsa.common.time.IsoTimestamps;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
+import java.util.stream.Collectors;
 
 /**
  * Reads the query parameters of one request, the same way for every endpoint, and collects every problem, so a
@@ -13,8 +15,8 @@ import java.util.List;
  *
  * <p>Parameters arrive as strings (the controllers take them as optional {@code String}s) and are checked here rather
  * than by Spring's type conversion, so a bad value gets our error format instead of Spring's. One instance per
- * request: call the readers, then {@link #throwIfInvalid()}. A reader returns {@code null} for a missing or bad value;
- * after {@code throwIfInvalid()} succeeds, a {@code null} means "not given".
+ * request: call the readers, then {@link #throwIfInvalid()}. A reader returns {@code null} (or the default) for a
+ * missing or bad value; after {@code throwIfInvalid()} succeeds, a {@code null} means "not given".
  */
 public final class QueryParameters {
 
@@ -46,6 +48,43 @@ public final class QueryParameters {
         }
         Instant parsed = IsoTimestamps.parse(value.strip()).orElse(null);
         return parsed != null ? parsed : error(name, TIMESTAMP_MESSAGE);
+    }
+
+    /**
+     * An optional enum value, by its exact name: case-sensitive like ingestion ({@code deny} is rejected), and the
+     * error lists the allowed values, e.g. "must be one of DENY, ALERT, MONITOR".
+     */
+    public <E extends Enum<E>> E enumValue(String name, String value, Class<E> type) {
+        if (isMissing(value)) {
+            return null;
+        }
+        for (E constant : type.getEnumConstants()) {
+            if (constant.name().equals(value.strip())) {
+                return constant;
+            }
+        }
+        String allowed = Arrays.stream(type.getEnumConstants()).map(Enum::name).collect(Collectors.joining(", "));
+        return error(name, "must be one of " + allowed);
+    }
+
+    /**
+     * An optional whole number between {@code min} and {@code max}, or {@code defaultValue} when it's not given.
+     * Out of range is an error, not silently corrected: a client asking for 500 should learn why it got fewer.
+     */
+    public int integer(String name, String value, int defaultValue, int min, int max) {
+        if (isMissing(value)) {
+            return defaultValue;
+        }
+        try {
+            int parsed = Integer.parseInt(value.strip());
+            if (parsed >= min && parsed <= max) {
+                return parsed;
+            }
+        } catch (NumberFormatException e) {
+            // reported below
+        }
+        error(name, "must be a whole number from %d to %d".formatted(min, max));
+        return defaultValue;
     }
 
     /** When both ends of the range were given and are valid, {@code to} must be after {@code from}. */

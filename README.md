@@ -595,7 +595,7 @@ ClickHouse with [Testcontainers](https://testcontainers.com/), using the same im
 
 | Test | What it covers |
 |------|----------------|
-| `QueryParametersTest` | The shared parameter rules: a positive `configId`, ISO-8601 timestamps with a zone, required versus optional, `to` after `from`, every problem reported at once |
+| `QueryParametersTest` | The shared parameter rules: a positive `configId`, ISO-8601 timestamps with a zone, required versus optional, `to` after `from`, exact enum names (the error lists the allowed values), whole numbers in a range with a default, every problem reported at once |
 | `StatsQueryTest` | A stats query needs `from` and `to`, with `from` before `to` |
 | `StatsRepositoryTest` | The stats SQL against a real ClickHouse (same init script as compose): counts and averages by category, action, attacker and path; an event stored twice counts once (`FINAL`, with merges stopped so the copy really exists); `[from, to)` edges; one configuration or all; top 10 with ties in name order; an empty range |
 | `StatsControllerTest` | HTTP behaviour of `GET /v1/stats/summary` with a mocked repository: the assignment's JSON shape, rounding, `configId` omitted, offsets converted to UTC, every 400 case, 503 when ClickHouse is unreachable, and that a SQL bug isn't disguised as 503 |
@@ -604,6 +604,7 @@ ClickHouse with [Testcontainers](https://testcontainers.com/), using the same im
 | `StatsIntegrationTest` | **The whole query API** on a real port, reading a real ClickHouse (same image and init script as compose). Checks the full JSON for one configuration (a duplicate row counted once, another configuration and an event at `to` left out, ties ordered by name), all configurations, a `+02:00` offset, the top-10 limit, an empty range and a 400 |
 | `SamplesQueryTest` | Every filter is optional; `limit` 1–100, `offset` 0–10,000, `from` before `to` |
 | `SamplesRepositoryTest` | The samples SQL against a real ClickHouse: every column read back into the domain `EnrichedEvent` (empty optional fields as `null`), newest first with `eventId` breaking ties, each filter and their combination, `[from, to)` with either end optional, consecutive pages covering every event once with the same total, an offset past the end, an event stored twice listed once |
+| `SamplesControllerTest` | HTTP behaviour of `GET /v1/events/samples` with a mocked repository: every field in the ingest shape plus `receivedAt`, `attackType`, `threatScore`; empty optional fields left out; defaults (`limit` 20, `offset` 0); every filter passed on; each end of the range optional; every bad parameter in one 400; the bounds of `limit` and `offset`; 503 |
 
 **`stream-processor`: enrichment and storage**
 
