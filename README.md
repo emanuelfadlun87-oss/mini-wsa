@@ -98,6 +98,13 @@ dependencies inside the build) and starts everything, each service waiting until
 | `query-api` | 8081 | The query API: stats and samples from ClickHouse |
 | `stream-processor` | 4040 (Spark UI) | Reads Kafka, enriches, writes to ClickHouse |
 
+The data generator is in compose too, but `up` doesn't start it (it's a client that runs once, under the `tools`
+profile). To fill the system with 10,000 realistic events, without Java installed:
+
+```bash
+docker compose run --rm data-generator --count 10000
+```
+
 Then send events to `http://localhost:8080/v1/events/ingest` (see [API](#api)), read the stats from
 `http://localhost:8081/v1/stats/summary`, or query ClickHouse directly (see
 [Stream processor](#stream-processor)). `docker compose ps` shows the state of each service,

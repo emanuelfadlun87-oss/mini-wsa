@@ -62,6 +62,15 @@ class GeneratorOptionsTest {
                 .withMessage(message);
     }
 
+    /** docker compose passes --url first and the user's options after it, so a user's --url must win. */
+    @Test
+    void whenAnOptionIsGivenTwiceTheLastOneWins() {
+        GeneratorOptions options = GeneratorOptions.parse("--url", "http://ingest-api:8080", "--count", "5",
+                "--url", "http://other:9090");
+
+        assertThat(options.url()).isEqualTo(URI.create("http://other:9090"));
+    }
+
     @Test
     void anOptionWithoutAValueIsAnError() {
         assertThatIllegalArgumentException().isThrownBy(() -> GeneratorOptions.parse("--count", "5", "--seed"))

@@ -119,6 +119,22 @@ services:
     # checkpoint, so no event is lost or scored twice.
     restart: unless-stopped
 
+  data-generator:
+    # A client that runs once and exits, not a service: the "tools" profile keeps "docker compose up" from starting
+    # it. Run it on demand, with any options after the name:
+    #   docker compose run --rm data-generator --count 10000
+    build:
+      context: .
+      dockerfile: data-generator/Dockerfile
+    image: mini-wsa-data-generator
+    profiles: ["tools"]
+    # The ingest API's address inside the compose network. Options given to "run" come after this one, and the last
+    # --url wins, so it can still be overridden.
+    entrypoint: ["java", "-XX:MaxRAMPercentage=75", "-jar", "app.jar", "--url", "http://ingest-api:8080"]
+    depends_on:
+      ingest-api:
+        condition: service_healthy
+
 volumes:
   clickhouse-data:
   stream-checkpoints:
