@@ -64,12 +64,15 @@ services:
       # Inside the compose network Kafka is "kafka:29092" (localhost:9092 is only for your machine).
       # Spring Boot reads this variable in place of spring.kafka.bootstrap-servers from application.yml.
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
+      # Read by the stats and samples APIs (Spring Boot reads it in place of spring.datasource.url)
+      SPRING_DATASOURCE_URL: jdbc:clickhouse://clickhouse:8123/mini_wsa
     depends_on:
       kafka:
         condition: service_healthy
     restart: unless-stopped
     healthcheck:
-      test: ["CMD-SHELL", "curl -sf http://localhost:8080/actuator/health > /dev/null"]
+      # Liveness, not the full health: the API must count as healthy (and keep ingesting) while ClickHouse is down.
+      test: ["CMD-SHELL", "curl -sf http://localhost:8080/actuator/health/liveness > /dev/null"]
       interval: 5s
       timeout: 5s
       retries: 30

@@ -84,7 +84,7 @@ dependencies inside the build) and starts everything, each service waiting until
 |---------|----------------------|------------|
 | `kafka` | 9092 | Kafka (KRaft, one node) |
 | `clickhouse` | 8123 | ClickHouse (HTTP and JDBC) |
-| `api` | 8080 | The ingest API; creates the `raw-events` topic at startup |
+| `api` | 8080 | The API: ingests into Kafka (and creates the `raw-events` topic at startup), reads ClickHouse for stats |
 | `stream-processor` | 4040 (Spark UI) | Reads Kafka, enriches, writes to ClickHouse |
 
 Then send events to `http://localhost:8080/v1/events/ingest` (see [API](#api)) and query ClickHouse
@@ -124,7 +124,12 @@ Or run `MiniWsaApplication` and `StreamProcessorApp` from your IDE. Start Kafka 
 `raw-events` topic (6 partitions) when it starts. If the `api` or `stream-processor` containers are running,
 stop them first (`docker compose stop api stream-processor`): they use the same ports and the same topic.
 
-Health check: `curl http://localhost:8080/actuator/health`
+Health checks:
+
+- `curl http://localhost:8080/actuator/health/liveness`: is the API running? Docker Compose uses this one.
+- `curl http://localhost:8080/actuator/health`: every component, including `db` (ClickHouse, which the stats
+  API reads). With ClickHouse down it reports `DOWN`, but the API keeps accepting events: ingestion only needs
+  Kafka, and the connection pool doesn't stop the API from starting.
 
 To see what the API published:
 
@@ -455,6 +460,7 @@ ClickHouse with [Testcontainers](https://testcontainers.com/), using the same im
 | `EventValidatorTest` | Per-event errors with index, UTC timestamps, the 5-minute clock-skew rule |
 | `IngestControllerTest`, `IngestControllerPartialTest` | HTTP behaviour (201/400/413/415/503) with a mocked publisher |
 | `KafkaEventPublisherTest` | Message key, topic and JSON format; Kafka failures and timeouts |
+| `IngestWithoutClickHouseTest` | With ClickHouse unreachable, the API still starts, ingests (201) and reports liveness `UP`, while the full health shows `db` `DOWN` |
 | `IngestKafkaIntegrationTest` | **The whole API** on a real port, publishing to a real Kafka. Checks key = clientIp, payload and `receivedAt`, 6 partitions, per-IP order, and that rejected requests publish nothing |
 
 **`stream-processor`: enrichment and storage**

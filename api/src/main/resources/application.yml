@@ -20,6 +20,20 @@ spring:
         request.timeout.ms: 5000
         # Total time Kafka may spend on one message, retries included, before failing it.
         delivery.timeout.ms: 10000
+  datasource:
+    # ClickHouse, read by the stats and samples APIs. Override with SPRING_DATASOURCE_URL
+    # (e.g. jdbc:clickhouse://clickhouse:8123/mini_wsa inside docker compose).
+    url: jdbc:clickhouse://localhost:8123/mini_wsa
+    username: mini_wsa
+    password: mini_wsa
+    driver-class-name: com.clickhouse.jdbc.Driver
+    hikari:
+      # Start even if ClickHouse is unreachable: ingestion only needs Kafka, and must keep working without it.
+      # Connections are opened on first use instead.
+      initialization-fail-timeout: -1
+      # A request waits at most 3 s for a connection, then fails (503), instead of hanging for the default 30 s.
+      connection-timeout: 3000
+      maximum-pool-size: 10
 
 server:
   port: 8080
@@ -29,6 +43,14 @@ management:
     web:
       exposure:
         include: health,info
+  endpoint:
+    health:
+      # /actuator/health lists each component ("db" is ClickHouse), so you can see what is down.
+      show-components: always
+      # /actuator/health/liveness: is the app itself running? It doesn't check ClickHouse, so the API stays
+      # "healthy" (and keeps ingesting) while ClickHouse is down. /actuator/health/readiness: ready for traffic.
+      probes:
+        enabled: true
 
 mini-wsa:
   ingest:
