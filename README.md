@@ -70,6 +70,7 @@ An event is typically in ClickHouse 1–2 seconds after the API's 201.
 | `ingest-api` | Spring Boot app: `POST /v1/events/ingest`, publishes to Kafka |
 | `query-api` | Spring Boot app: `GET /v1/stats/summary` and `GET /v1/events/samples`, reads ClickHouse |
 | `stream-processor` | Spark Structured Streaming job, run as its own program (not inside Spring) |
+| `data-generator` | Command-line client that generates realistic events (plain Java, no Spring) |
 
 ## Prerequisites
 
@@ -732,6 +733,13 @@ ClickHouse with [Testcontainers](https://testcontainers.com/), using the same im
 | `ClickHouseWriterTest` | Writes batches to a real ClickHouse (same init script as compose) and reads them back: every column, exact timestamps, nulls, a replayed batch stored once |
 | `StreamProcessorConfigTest` | Defaults, environment variables, password not in `toString` |
 | `EndToEndTest` | **The whole stream processor** against real Kafka and ClickHouse, with the app's real streaming query. Messages published like the API does; a retried event is stored once, the 7th event from an IP is the first with the bonus, another IP keeps its own window, and after a restart with the same checkpoint nothing is reprocessed and the window is kept |
+
+**`data-generator`: test data**
+
+| Test | What it covers |
+|------|----------------|
+| `EventGeneratorTest` | The requested count with unique ids; timestamps in order, spread over the span and never in the future; the same seed gives the same events; required fields filled; IPs valid and from the documentation ranges; every category and action; DENY most common; status code from the action; some optional fields empty |
+| `JsonTest` | The exact JSON the ingest API receives: the assignment's field names and nesting, ISO-8601 times, exact enum names, empty fields left out, no `receivedAt` |
 
 Testcontainers is pinned to 1.21.4, because the 1.21.3 that Spring Boot manages can't talk to Docker Engine 29.
 

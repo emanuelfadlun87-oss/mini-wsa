@@ -12,6 +12,7 @@ COPY mvnw pom.xml ./
 COPY api-common/pom.xml api-common/pom.xml
 COPY ingest-api/pom.xml ingest-api/pom.xml
 COPY query-api/pom.xml query-api/pom.xml
+COPY data-generator/pom.xml data-generator/pom.xml
 COPY domain domain
 COPY stream-processor stream-processor
 # The cache mount keeps downloaded dependencies between builds (it's not part of the image).

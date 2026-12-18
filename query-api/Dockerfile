@@ -11,6 +11,7 @@ COPY mvnw pom.xml ./
 # Maven reads every module listed in the root pom, so each module's pom must exist, even unbuilt ones.
 COPY ingest-api/pom.xml ingest-api/pom.xml
 COPY stream-processor/pom.xml stream-processor/pom.xml
+COPY data-generator/pom.xml data-generator/pom.xml
 COPY domain domain
 COPY api-common api-common
 COPY query-api query-api

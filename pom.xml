@@ -24,6 +24,7 @@
         <module>ingest-api</module>
         <module>query-api</module>
         <module>stream-processor</module>
+        <module>data-generator</module>
     </modules>
 
     <properties>
