@@ -8,3 +8,6 @@ target/
 # local notes (not part of the submission)
 CLAUDE.md
 docs/assignment.pdf
+
+# Batch files written by the data generator (--out generated/)
+generated/

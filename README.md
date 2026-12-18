@@ -3,8 +3,8 @@
 A mini security analytics pipeline: it ingests security events (DLRs), classifies and scores them,
 stores them, and exposes analytics through REST APIs.
 
-> **Status (v0.4-samples):** ingestion, enrichment, storage, and the stats and samples APIs run end to end. The
-> data generator (v0.5) comes next.
+> **Status (v0.5-generator):** ingestion, enrichment, storage, the stats and samples APIs, and a data generator
+> with attack waves run end to end. Next: the time-series bonus (v0.6).
 
 ## Architecture
 
@@ -99,7 +99,8 @@ dependencies inside the build) and starts everything, each service waiting until
 | `stream-processor` | 4040 (Spark UI) | Reads Kafka, enriches, writes to ClickHouse |
 
 The data generator is in compose too, but `up` doesn't start it (it's a client that runs once, under the `tools`
-profile). To fill the system with 10,000 realistic events, without Java installed:
+profile). To fill the system with 10,000 realistic events, without Java installed (see
+[Data generator](#data-generator)):
 
 ```bash
 docker compose run --rm data-generator --count 10000
@@ -111,7 +112,7 @@ Then send events to `http://localhost:8080/v1/events/ingest` (see [API](#api)), 
 `docker compose logs -f stream-processor` follows one service's logs.
 
 - **The images are built from source**, each with a two-stage Dockerfile (`ingest-api/Dockerfile`,
-  `query-api/Dockerfile`, `stream-processor/Dockerfile`): the Maven wrapper on a JDK 21 image compiles and
+  `query-api/Dockerfile`, `stream-processor/Dockerfile`, `data-generator/Dockerfile`): the Maven wrapper on a JDK 21 image compiles and
   packages, and the final image holds only a Java 21 JRE and the jar, run by a non-root user. The tests aren't
   run in the image build (they need Docker themselves); `./mvnw verify` runs them.
 - **Inside the compose network**, services reach each other by name: Kafka is `kafka:29092`, ClickHouse is
@@ -139,6 +140,9 @@ java -jar query-api/target/query-api-0.1.0-SNAPSHOT.jar
 
 # run the stream processor (in another terminal); it writes the enriched events to ClickHouse
 java -jar stream-processor/target/stream-processor.jar
+
+# send 10,000 generated events to the ingest API
+java -jar data-generator/target/data-generator.jar --count 10000
 ```
 
 Or run `IngestApiApplication`, `QueryApiApplication` and `StreamProcessorApp` from your IDE. Start Kafka first:
@@ -488,6 +492,124 @@ curl -s 'http://localhost:8081/v1/events/samples?action=deny&limit=500'
 - **An approximate `total`** ("10,000+"): the exact `count()` over a large range is the most expensive part of the
   request, and large systems often stop counting at a cap.
 
+## Data generator
+
+A command-line client (`data-generator`, plain Java, no Spring) that generates realistic random security events
+with **attack waves**, and sends them to the ingest API in batches or writes them to files. It's a client like
+the edge servers would be: it starts, sends, and exits.
+
+```bash
+# with the stack running (docker compose up -d), without Java installed:
+docker compose run --rm data-generator --count 10000
+
+# or from the jar (after ./mvnw verify, or ./mvnw -pl data-generator -am package):
+java -jar data-generator/target/data-generator.jar --count 10000
+```
+
+```
+Sending 10,000 events in 20 batches to http://localhost:8080
+  batch 1/20: 500 events accepted
+  ...
+  batch 20/20: 10,000 events accepted
+Sent 10,000 events in 20 batches in 0.8 s (0 retries)
+```
+
+A few seconds later the stats show them, with the attack waves' IPs at the top:
+
+```bash
+curl -s "http://localhost:8081/v1/stats/summary?from=$(date -u -v-15M +%Y-%m-%dT%H:%M:%SZ)&to=2030-01-01T00:00:00Z"
+# on Linux: $(date -u -d '-15 min' +%Y-%m-%dT%H:%M:%SZ)
+```
+
+**Options**
+
+| Option | Default | Meaning |
+|--------|---------|---------|
+| `--count N` | 10000 | How many events |
+| `--span DURATION` | `10m` | The timestamps are spread over this long, ending now: `30s`, `10m`, `1h` |
+| `--configs IDS` | `14227,14228,20001` | Configuration ids, comma-separated |
+| `--wave-share X` | 0.4 | The share of the events that come in attack waves, 0 to 1 |
+| `--seed N` | random | The same seed gives the same events (ids included), for a repeatable data set |
+| `--batch-size N` | 500 | Events per request or file, 1 to 1,000 (the API's limit) |
+| `--url URL` | `http://localhost:8080` | The ingest API (in compose: `http://ingest-api:8080`, already set) |
+| `--out DIR` | | Write `batch-0001.json`, `batch-0002.json`, ... to `DIR` instead of sending |
+| `--help` | | Show the options |
+
+It exits with 0 when every event was accepted, 1 when a batch couldn't be ingested or written, and 2 for bad
+options.
+
+**What it generates**
+
+- **Background noise** (60% by default): single events from many IPs, each with a random rule and a request that
+  rule fires on.
+- **Attack waves** (40%): bursts of 20 to 150 events from **one attacker IP**, with **one rule on one path of one
+  site**, and the same WAF response, within 30 to 120 seconds. That's the assignment's "bursts of events from the
+  same IP hitting the same path". A wave has more than 5 events within 10 minutes, so from its 7th event it gets
+  the repeat-offender bonus, and wave IPs lead `topAttackers`.
+- **Realistic values**: 13 rules in the style of the OWASP Core Rule Set, each with its own severity and the
+  requests it fires on (SQL injection on `/api/v1/login` and `/search`, data leakage on `/admin/export`, ...);
+  DENY 50%, ALERT 30%, MONITOR 20%; status 403 for a block (429 for a rate limit), else 200; browser user agents,
+  and tools (`curl`, `sqlmap`, `python-requests`, ...) for bots; countries with cities; request and response
+  sizes. Some optional fields are left out, as in real logs.
+- **Only reserved IP addresses**, never a real person's: attackers come from the documentation ranges
+  (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`), like the assignment's `203.0.113.42`; background noise
+  from the large benchmarking range `198.18.0.0/15` and the IPv6 documentation prefix `2001:db8::/32`. The split
+  matters: 6,000 background events over the 762 documentation addresses would be about 8 per IP in 10 minutes,
+  and 28% of them would get the repeat-offender bonus too. With the split, 0% of background events get it, against
+  about 92% of wave events (measured), so the bonus marks the waves.
+
+**Time order and the 10-minute span**
+
+The events are sent **in timestamp order**, and by default their timestamps cover **the last 10 minutes**. Both
+come from the stream processor: it drops events more than its watermark delay (10 minutes) behind the newest event
+it has seen. With a span no longer than that, running the generator again never sends events old enough to be
+dropped. A longer `--span` (say `1h`, for more spread-out charts) works on an empty system, but a second run
+right after it would have its oldest events dropped. No timestamp is in the future, which the API rejects beyond
+5 minutes.
+
+**Sending and retries**
+
+One batch at a time, each a JSON array posted to `/v1/events/ingest`:
+
+| The API answers | The generator |
+|-----------------|---------------|
+| 201 | Sends the next batch |
+| 503, another 5xx, or no connection | Retries, waiting as long as `Retry-After` says (else 1, 2, 4, 8 s), up to 5 attempts |
+| 400, 413, another 4xx | Stops with the API's errors: the same request would fail again, and it means the generator built a bad event |
+
+Retrying is safe because ingestion is idempotent on `eventId`: if part of a batch was published before a
+failure, sending it again only makes duplicates, which the stream processor drops.
+
+**Files**
+
+With `--out`, each batch goes to its own file, which is exactly one request body:
+
+```bash
+java -jar data-generator/target/data-generator.jar --count 2000 --out generated/
+curl -s -H 'Content-Type: application/json' --data @generated/batch-0001.json http://localhost:8080/v1/events/ingest
+```
+
+**Design choices**
+
+- **The generator has its own JSON records** (`GeneratedEvent`), not the ingest API's request DTO or the domain
+  `SecurityEvent`: a client depends on the JSON contract, not on the server's classes (the DTO lives in a Spring
+  Boot module and has String fields for validation; the domain record has `receivedAt`, which only the server
+  sets). It reuses only the domain enums, the contract's value lists, and names every value it uses, so a value
+  added to an enum for the server's own use can't leak into what clients send. A test checks the exact JSON.
+- **Generating and sending are separate**, and the generator takes its `Random` and `Clock` as arguments: with a
+  seed and a fixed clock the events are always the same, so the tests check exact results.
+
+**Alternatives considered**
+
+- **A Spring Boot `CommandLineRunner` app:** consistent with the APIs, but a client serves nothing, and Spring would
+  add startup time and dependencies for a `main` method and an HTTP client.
+- **A script (Python, shell):** shorter, but it would be the only non-Java part, and couldn't reuse the enums or
+  be tested with the rest by `./mvnw verify`.
+- **Publishing straight to Kafka:** faster, but it would skip the API's validation, `receivedAt` and the key, the
+  very path the assignment asks to exercise.
+- **A continuous mode** (`--rate 200/s`, timestamps equal to now, running until stopped) would feed a live
+  dashboard, and would remove the 10-minute concern; it's the natural next option.
+
 ## Classification and threat scoring
 
 The stream processor enriches every event with an `attackType` and a `threatScore`. The rules are plain Java in
@@ -770,6 +892,8 @@ Where the assignment leaves room, these are the choices made (the defaults can b
   without it the stats cover all configurations, as the assignment says.
 - **The stats range filters on the event `timestamp`**, the time of the attack, not on `receivedAt`. So do the
   samples.
+- **Generated events cover the last 10 minutes by default**, the stream processor's watermark delay, and are
+  sent in time order, so repeated runs are never dropped as late.
 - **Samples filters are all optional**, as the assignment says; `limit` above 100 or `offset` above 10,000 is a
   400 rather than being lowered.
 
@@ -800,6 +924,8 @@ Where the assignment leaves room, these are the choices made (the defaults can b
 - **Samples use offset pagination**, as the assignment asks: pages can shift by a few events when new ones
   arrive between two requests, and deep offsets are capped at 10,000. Keyset pagination would fix both.
 - **The samples `total` and its page come from two queries**, so with events arriving they can differ slightly.
+- **The data generator sends one batch at a time** (10,000 events take about a second locally); for load tests,
+  parallel senders and a continuous mode with a fixed rate would be needed.
 - **No authentication** on either API: every caller sees every configuration's data.
 - **If Kafka is down when the ingest API starts and `raw-events` doesn't exist yet**, the topic isn't created, and
   every ingest gets 503 until the ingest API is restarted with Kafka up (auto-creation is off in Kafka).
