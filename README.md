@@ -740,6 +740,9 @@ ClickHouse with [Testcontainers](https://testcontainers.com/), using the same im
 |------|----------------|
 | `EventGeneratorTest` | The requested count with unique ids; timestamps in order, spread over the span and never in the future; the same seed gives the same events; required fields filled; IPs valid and from reserved ranges; every category and action; DENY most common; status code from the action; some optional fields empty |
 | `AttackWaveTest` | The requested share of events in waves; a wave is one IP with one rule on one path of one site, 20–150 events within 2 minutes; run through the real `RepeatOffenderWindow`, over 80% of wave events get the bonus and under 1% of background events do; wave IPs are the top 10 attackers; shares 0 and 1; a span shorter than a wave |
+| `GeneratorOptionsTest` | The command line: defaults, every option, durations (`30s`, `10m`, `1h`), a clear message for each bad value, `--batch-size` at most 1,000, `--help` |
+| `IngestClientTest` | Against a fake ingest API (the JDK's HTTP server): the POST itself, a 503 retried after `Retry-After`, growing waits without it, giving up after 5 attempts when nothing listens, a 400 not retried and its errors reported, a `Retry-After` capped or ignored |
+| `DataGeneratorAppTest` | The whole command line in-process: 1,200 events sent once each in batches of 500/500/200 in timestamp order, batch files that are request bodies, the same seed sending the same events, exit code 1 on a rejected batch, 2 on bad options |
 | `JsonTest` | The exact JSON the ingest API receives: the assignment's field names and nesting, ISO-8601 times, exact enum names, empty fields left out, no `receivedAt` |
 
 Testcontainers is pinned to 1.21.4, because the 1.21.3 that Spring Boot manages can't talk to Docker Engine 29.
