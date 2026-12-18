@@ -461,6 +461,8 @@ ClickHouse with [Testcontainers](https://testcontainers.com/), using the same im
 | `IngestControllerTest`, `IngestControllerPartialTest` | HTTP behaviour (201/400/413/415/503) with a mocked publisher |
 | `KafkaEventPublisherTest` | Message key, topic and JSON format; Kafka failures and timeouts |
 | `IngestWithoutClickHouseTest` | With ClickHouse unreachable, the API still starts, ingests (201) and reports liveness `UP`, while the full health shows `db` `DOWN` |
+| `StatsQueryTest` | A stats query needs `from` and `to`, with `from` before `to` |
+| `StatsRepositoryTest` | The stats SQL against a real ClickHouse (same init script as compose): counts and averages by category, action, attacker and path; an event stored twice counts once (`FINAL`, with merges stopped so the copy really exists); `[from, to)` edges; one configuration or all; top 10 with ties in name order; an empty range |
 | `IngestKafkaIntegrationTest` | **The whole API** on a real port, publishing to a real Kafka. Checks key = clientIp, payload and `receivedAt`, 6 partitions, per-IP order, and that rejected requests publish nothing |
 
 **`stream-processor`: enrichment and storage**
