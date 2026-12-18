@@ -1,6 +1,7 @@
 package com.miniwsa.api.ingest.dto;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.miniwsa.api.error.ValidationError;
 
 import java.time.Instant;
 import java.util.List;

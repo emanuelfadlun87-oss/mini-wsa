@@ -2,8 +2,8 @@ package com.miniwsa.api.ingest;
 
 import com.fasterxml.jackson.databind.JsonMappingException;
 import com.fasterxml.jackson.databind.exc.MismatchedInputException;
-import com.miniwsa.api.ingest.dto.ErrorResponse;
-import com.miniwsa.api.ingest.dto.ValidationError;
+import com.miniwsa.api.error.ErrorResponse;
+import com.miniwsa.api.error.ValidationError;
 import com.miniwsa.api.ingest.publish.EventPublishException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;

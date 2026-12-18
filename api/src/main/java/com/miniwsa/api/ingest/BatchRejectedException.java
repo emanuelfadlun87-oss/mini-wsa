@@ -1,6 +1,6 @@
 package com.miniwsa.api.ingest;
 
-import com.miniwsa.api.ingest.dto.ValidationError;
+import com.miniwsa.api.error.ValidationError;
 import org.springframework.http.HttpStatus;
 
 import java.util.List;

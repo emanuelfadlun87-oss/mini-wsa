@@ -3,7 +3,7 @@ package com.miniwsa.api.ingest;
 import com.miniwsa.api.ingest.dto.IngestResponse.AcceptedEvent;
 import com.miniwsa.api.ingest.dto.IngestResponse;
 import com.miniwsa.api.ingest.dto.SecurityEventRequest;
-import com.miniwsa.api.ingest.dto.ValidationError;
+import com.miniwsa.api.error.ValidationError;
 import com.miniwsa.api.ingest.publish.EventPublisher;
 import com.miniwsa.domain.SecurityEvent;
 import org.springframework.http.HttpStatus;

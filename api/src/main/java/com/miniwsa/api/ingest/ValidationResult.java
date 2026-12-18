@@ -1,6 +1,6 @@
 package com.miniwsa.api.ingest;
 
-import com.miniwsa.api.ingest.dto.ValidationError;
+import com.miniwsa.api.error.ValidationError;
 import com.miniwsa.domain.SecurityEvent;
 
 import java.util.List;

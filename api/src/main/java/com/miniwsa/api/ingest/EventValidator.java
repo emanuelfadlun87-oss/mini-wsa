@@ -3,7 +3,7 @@ package com.miniwsa.api.ingest;
 import com.miniwsa.api.ingest.dto.GeoLocationRequest;
 import com.miniwsa.api.ingest.dto.RuleRequest;
 import com.miniwsa.api.ingest.dto.SecurityEventRequest;
-import com.miniwsa.api.ingest.dto.ValidationError;
+import com.miniwsa.api.error.ValidationError;
 import com.miniwsa.api.validation.IsoTimestampValidator;
 import com.miniwsa.domain.Action;
 import com.miniwsa.domain.Category;
