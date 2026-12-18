@@ -3,8 +3,8 @@
 A mini security analytics pipeline: it ingests security events (DLRs), classifies and scores them,
 stores them, and exposes analytics through REST APIs.
 
-> **Status (v0.3-stats):** ingestion, enrichment, storage and the stats API run end to end. The samples API
-> (v0.4) and the data generator (v0.5) come next.
+> **Status (v0.4-samples):** ingestion, enrichment, storage, and the stats and samples APIs run end to end. The
+> data generator (v0.5) comes next.
 
 ## Architecture
 
@@ -15,7 +15,7 @@ flowchart LR
     kafka --> stream["Stream processor<br/>Spark Structured Streaming"]
     stream -->|"one INSERT per<br/>micro-batch"| clickhouse[("ClickHouse<br/>security_events")]
     clickhouse -.->|"SQL"| query["Query API<br/>Spring Boot :8081<br/>stats, samples"]
-    dashboards["Dashboards, analysts"] -->|"GET /v1/stats/summary"| query
+    dashboards["Dashboards, analysts"] -->|"GET /v1/stats/summary<br/>GET /v1/events/samples"| query
 ```
 
 1. **Ingest API** (`ingest-api`, Spring Boot, port 8080): validates each event, adds `receivedAt`, and publishes it to Kafka. It
@@ -28,7 +28,7 @@ flowchart LR
    Spark state, and writes the enriched rows to ClickHouse.
 4. **ClickHouse**: stores the enriched events for fast time-range aggregations.
 5. **Query API** (`query-api`, Spring Boot, port 8081): the read side. `GET /v1/stats/summary` aggregates the
-   events with SQL; the samples endpoint comes in v0.4. It only knows ClickHouse, not Kafka.
+   events with SQL, and `GET /v1/events/samples` lists them. It only knows ClickHouse, not Kafka.
 
 An event is typically in ClickHouse 1–2 seconds after the API's 201.
 
@@ -68,7 +68,7 @@ An event is typically in ClickHouse 1–2 seconds after the API's 201.
 | `domain` | Plain Java domain model and logic, with no framework dependencies, so the APIs and the Spark job can share it |
 | `api-common` | What both APIs share: the error format (`ErrorResponse`, `ValidationError`) and the ISO timestamp rule |
 | `ingest-api` | Spring Boot app: `POST /v1/events/ingest`, publishes to Kafka |
-| `query-api` | Spring Boot app: `GET /v1/stats/summary` (and later samples), reads ClickHouse |
+| `query-api` | Spring Boot app: `GET /v1/stats/summary` and `GET /v1/events/samples`, reads ClickHouse |
 | `stream-processor` | Spark Structured Streaming job, run as its own program (not inside Spring) |
 
 ## Prerequisites
@@ -94,7 +94,7 @@ dependencies inside the build) and starts everything, each service waiting until
 | `kafka` | 9092 | Kafka (KRaft, one node) |
 | `clickhouse` | 8123 | ClickHouse (HTTP and JDBC) |
 | `ingest-api` | 8080 | The ingest API: publishes to Kafka, and creates the `raw-events` topic at startup |
-| `query-api` | 8081 | The query API: stats from ClickHouse |
+| `query-api` | 8081 | The query API: stats and samples from ClickHouse |
 | `stream-processor` | 4040 (Spark UI) | Reads Kafka, enriches, writes to ClickHouse |
 
 Then send events to `http://localhost:8080/v1/events/ingest` (see [API](#api)), read the stats from
@@ -175,6 +175,7 @@ parts that apply.
 |----------|-----|--------------|
 | [`POST /v1/events/ingest`](#post-v1eventsingest) | ingest API, `:8080` | Validates events and publishes them to Kafka |
 | [`GET /v1/stats/summary`](#get-v1statssummary) | query API, `:8081` | Aggregated statistics for a configuration and time range |
+| [`GET /v1/events/samples`](#get-v1eventssamples) | query API, `:8081` | Individual enriched events, filtered and paged, newest first |
 
 ### `POST /v1/events/ingest`
 
@@ -365,6 +366,119 @@ curl -s 'http://localhost:8081/v1/stats/summary?configId=abc&to=2026-05-20T14:00
   scale, but every new kind of statistic needs its own table. Querying the raw events is fast enough here.
 - **`argMax` / `LIMIT 1 BY event_id` instead of `FINAL`**: other ways to skip duplicates. `FINAL` is the clearest,
   and is cheap once limited to the range.
+
+### `GET /v1/events/samples`
+
+Individual enriched events, newest first, one page at a time. **Every parameter is optional**: without any, it
+lists the latest events of all configurations.
+
+```bash
+curl -s 'http://localhost:8081/v1/events/samples?configId=14227&category=INJECTION&action=DENY&limit=2'
+```
+
+**200 OK**, with the assignment's sample event after enrichment (the shape and the score are from a live run; the
+`total`, ids and times are illustrative, and the second event is cut short here):
+
+```json
+{
+  "total": 57,
+  "limit": 2,
+  "offset": 0,
+  "events": [
+    {
+      "eventId": "evt-00132",
+      "timestamp": "2026-05-20T14:32:10Z",
+      "receivedAt": "2026-05-20T14:32:11.204Z",
+      "configId": 14227,
+      "policyId": "pol_web1",
+      "clientIp": "203.0.113.42",
+      "hostname": "www.example.com",
+      "path": "/api/v1/login",
+      "method": "POST",
+      "statusCode": 403,
+      "userAgent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
+      "rule": {
+        "id": "950001",
+        "name": "SQL_INJECTION",
+        "message": "SQL Injection Attack Detected",
+        "severity": "CRITICAL",
+        "category": "INJECTION"
+      },
+      "action": "DENY",
+      "geoLocation": { "country": "CN", "city": "Beijing" },
+      "requestSize": 1024,
+      "responseSize": 256,
+      "attackType": "SQL/Command Injection",
+      "threatScore": 75
+    },
+    { "eventId": "evt-00131", "timestamp": "2026-05-20T14:32:08Z", "...": "..." }
+  ]
+}
+```
+
+- **Each event has the same shape as the JSON sent to the ingest API**, plus what the pipeline added:
+  `receivedAt`, `attackType` and `threatScore`. Optional fields that were empty are left out, as in the input.
+- **`total`** is how many events match the filters in all; `limit` and `offset` are the ones used (the defaults
+  if not given). The next page is `offset + limit`; there are no more pages once `offset + limit >= total`.
+
+**Parameters**
+
+| Parameter | Default | Meaning |
+|-----------|---------|---------|
+| `configId` | all | A positive configuration id |
+| `from` | no lower bound | Start of the range, **inclusive**. ISO-8601 with `Z` or an offset (`+` encoded as `%2B`) |
+| `to` | no upper bound | End of the range, **exclusive**; after `from` if both are given |
+| `category` | all | A `rule.category`, exact and case-sensitive: `INJECTION`, `XSS`, `PROTOCOL_VIOLATION`, `DATA_LEAKAGE`, `BOT`, `DOS`, `RATE_LIMIT` |
+| `action` | all | `DENY`, `ALERT` or `MONITOR`, exact and case-sensitive |
+| `limit` | 20 | Events per page, 1 to 100 |
+| `offset` | 0 | Matching events to skip, 0 to 10,000 |
+
+- **Order:** `timestamp` descending, then `eventId` descending. The tie-break keeps the order the same on every
+  request, so consecutive pages never repeat or skip an event with the same timestamp.
+- **A `limit` or `offset` out of range is a 400**, not silently corrected: a client asking for 500 events learns
+  the rule instead of wondering where the rest went.
+- **The offset cap (10,000)** protects ClickHouse: to answer a deep offset it must find and discard every earlier
+  row. To go further back, narrow the range with `to` instead.
+
+**Errors**
+
+```bash
+curl -s 'http://localhost:8081/v1/events/samples?action=deny&limit=500'
+```
+
+```json
+{ "errors": [
+  { "field": "action", "message": "must be one of DENY, ALERT, MONITOR" },
+  { "field": "limit", "message": "must be a whole number from 1 to 100" }
+] }
+```
+
+| Status | When |
+|--------|------|
+| 200 | One page (an empty page if nothing matches, or if `offset` is past the end: `total` still says how many match) |
+| 400 | A malformed parameter, a value out of range, or `to` not after `from`. Every problem is reported at once |
+| 503 | ClickHouse is unreachable; retry after the `Retry-After` header (5 s). The ingest API isn't affected |
+
+**How it works**
+
+- Two queries on ClickHouse, both with `FINAL` so a retried event is listed and counted once: `count()` for
+  `total`, then the page with `ORDER BY timestamp DESC, event_id DESC LIMIT … OFFSET …`. When nothing matches,
+  the page query is skipped.
+- The `WHERE` clause holds only the filters that were given. With a `configId`, ClickHouse reads only that
+  configuration's part of the sorting key `(config_id, timestamp, event_id)`.
+- The rows are read back into the same domain record (`EnrichedEvent`) the stream processor wrote them from, and
+  the response maps it to its own JSON records, so the public JSON doesn't change if the internal model does.
+
+**Alternatives considered**
+
+- **Keyset (cursor) pagination:** the client sends the last `(timestamp, eventId)` it saw, and the query asks for
+  `WHERE (timestamp, event_id) < (?, ?)`. Every page then costs the same however deep it is, and new events don't
+  shift the pages while someone is reading them. It's the better design at scale; the assignment asks for
+  `limit` and `offset`, so it's the next step.
+- **A default time range** (say, the last 24 hours) would bound the cost of a request without filters, but the
+  assignment says every filter is optional, so none is imposed.
+- **An approximate `total`** ("10,000+"): the exact `count()` over a large range is the most expensive part of the
+  request, and large systems often stop counting at a cap.
 
 ## Classification and threat scoring
 
@@ -635,7 +749,10 @@ Where the assignment leaves room, these are the choices made (the defaults can b
   ClickHouse, and in the stats, about 1–2 seconds later.
 - **Stats need a time range**: `from` and `to` are required, with `to` exclusive. `configId` is optional, and
   without it the stats cover all configurations, as the assignment says.
-- **The stats range filters on the event `timestamp`**, the time of the attack, not on `receivedAt`.
+- **The stats range filters on the event `timestamp`**, the time of the attack, not on `receivedAt`. So do the
+  samples.
+- **Samples filters are all optional**, as the assignment says; `limit` above 100 or `offset` above 10,000 is a
+  400 rather than being lowered.
 
 ## Known limitations
 
@@ -661,6 +778,9 @@ Where the assignment leaves room, these are the choices made (the defaults can b
   `GROUPING SETS` query would avoid it.
 - **The stats API has no caching or rate limiting.** Every request aggregates in ClickHouse; at many dashboards,
   a short cache (the same question is asked again and again) or a per-client rate limit would protect it.
+- **Samples use offset pagination**, as the assignment asks: pages can shift by a few events when new ones
+  arrive between two requests, and deep offsets are capped at 10,000. Keyset pagination would fix both.
+- **The samples `total` and its page come from two queries**, so with events arriving they can differ slightly.
 - **No authentication** on either API: every caller sees every configuration's data.
 - **If Kafka is down when the ingest API starts and `raw-events` doesn't exist yet**, the topic isn't created, and
   every ingest gets 503 until the ingest API is restarted with Kafka up (auto-creation is off in Kafka).
