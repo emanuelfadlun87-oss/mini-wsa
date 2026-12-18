@@ -492,6 +492,7 @@ ClickHouse with [Testcontainers](https://testcontainers.com/), using the same im
 | `StatsControllerTest` | HTTP behaviour of `GET /v1/stats/summary` with a mocked repository: the assignment's JSON shape, rounding, `configId` omitted, offsets converted to UTC, every 400 case, 503 when ClickHouse is unreachable, and that a SQL bug isn't disguised as 503 |
 | `StatsSummaryResponseTest` | Averages rounded to one decimal, half-up |
 | `QueryApiWithoutClickHouseTest` | The whole query API with ClickHouse unreachable: it starts, answers 503 with `Retry-After`, liveness is `UP` and the full health shows `db` `DOWN` |
+| `StatsIntegrationTest` | **The whole query API** on a real port, reading a real ClickHouse (same image and init script as compose). Checks the full JSON for one configuration (a duplicate row counted once, another configuration and an event at `to` left out, ties ordered by name), all configurations, a `+02:00` offset, the top-10 limit, an empty range and a 400 |
 
 **`stream-processor`: enrichment and storage**
 
