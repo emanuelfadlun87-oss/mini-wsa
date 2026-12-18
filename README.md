@@ -595,6 +595,7 @@ ClickHouse with [Testcontainers](https://testcontainers.com/), using the same im
 
 | Test | What it covers |
 |------|----------------|
+| `QueryParametersTest` | The shared parameter rules: a positive `configId`, ISO-8601 timestamps with a zone, required versus optional, `to` after `from`, every problem reported at once |
 | `StatsQueryTest` | A stats query needs `from` and `to`, with `from` before `to` |
 | `StatsRepositoryTest` | The stats SQL against a real ClickHouse (same init script as compose): counts and averages by category, action, attacker and path; an event stored twice counts once (`FINAL`, with merges stopped so the copy really exists); `[from, to)` edges; one configuration or all; top 10 with ties in name order; an empty range |
 | `StatsControllerTest` | HTTP behaviour of `GET /v1/stats/summary` with a mocked repository: the assignment's JSON shape, rounding, `configId` omitted, offsets converted to UTC, every 400 case, 503 when ClickHouse is unreachable, and that a SQL bug isn't disguised as 503 |

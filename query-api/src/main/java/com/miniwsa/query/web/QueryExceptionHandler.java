@@ -1,4 +1,4 @@
-package com.miniwsa.query.stats;
+package com.miniwsa.query.web;
 
 import com.miniwsa.common.error.ErrorResponse;
 import com.miniwsa.common.error.ValidationError;
@@ -15,18 +15,21 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import java.util.List;
 
 /**
- * Turns stats failures into the same {@code { "errors": [...] }} body as ingestion.
+ * Turns failures of every endpoint of the query API into the same {@code { "errors": [...] }} body as ingestion, so
+ * stats and samples fail the same way.
  */
-@RestControllerAdvice(basePackageClasses = StatsController.class)
-public class StatsExceptionHandler {
+@RestControllerAdvice
+public class QueryExceptionHandler {
 
-    private static final Logger log = LoggerFactory.getLogger(StatsExceptionHandler.class);
+    private static final Logger log = LoggerFactory.getLogger(QueryExceptionHandler.class);
 
     /** Seconds a client should wait before retrying after a 503. */
     static final String RETRY_AFTER_SECONDS = "5";
 
-    @ExceptionHandler(InvalidStatsQueryException.class)
-    public ResponseEntity<ErrorResponse> invalidQuery(InvalidStatsQueryException e) {
+    static final String UNAVAILABLE_MESSAGE = "data is unavailable right now, please retry";
+
+    @ExceptionHandler(InvalidQueryException.class)
+    public ResponseEntity<ErrorResponse> invalidQuery(InvalidQueryException e) {
         return ResponseEntity.badRequest().body(new ErrorResponse(e.errors()));
     }
 
@@ -37,10 +40,9 @@ public class StatsExceptionHandler {
      */
     @ExceptionHandler({DataAccessResourceFailureException.class, TransientDataAccessException.class})
     public ResponseEntity<ErrorResponse> databaseUnavailable(RuntimeException e) {
-        log.warn("Stats query failed: ClickHouse unavailable: {}", e.getMessage());
+        log.warn("Query failed: ClickHouse unavailable: {}", e.getMessage());
         return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
                 .header(HttpHeaders.RETRY_AFTER, RETRY_AFTER_SECONDS)
-                .body(new ErrorResponse(List.of(
-                        ValidationError.ofRequest("statistics are unavailable right now, please retry"))));
+                .body(new ErrorResponse(List.of(ValidationError.ofRequest(UNAVAILABLE_MESSAGE))));
     }
 }

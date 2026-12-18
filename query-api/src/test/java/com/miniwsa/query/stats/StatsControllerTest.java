@@ -6,6 +6,7 @@ import com.miniwsa.query.stats.StatsSummary.ActionCount;
 import com.miniwsa.query.stats.StatsSummary.AttackerStats;
 import com.miniwsa.query.stats.StatsSummary.CategoryStats;
 import com.miniwsa.query.stats.StatsSummary.PathCount;
+import com.miniwsa.query.web.QueryParameters;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
@@ -141,7 +142,7 @@ class StatsControllerTest {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.errors[*].field", contains("configId", "from", "to")))
                 .andExpect(jsonPath("$.errors[0].message").value("must be a positive number"))
-                .andExpect(jsonPath("$.errors[1].message").value(StatsService.TIMESTAMP_MESSAGE));
+                .andExpect(jsonPath("$.errors[1].message").value(QueryParameters.TIMESTAMP_MESSAGE));
     }
 
     @Test
@@ -170,7 +171,7 @@ class StatsControllerTest {
         mvc.perform(get("/v1/stats/summary").param("from", FROM).param("to", TO))
                 .andExpect(status().isServiceUnavailable())
                 .andExpect(header().string("Retry-After", "5"))
-                .andExpect(jsonPath("$.errors[0].message").value("statistics are unavailable right now, please retry"));
+                .andExpect(jsonPath("$.errors[0].message").value("data is unavailable right now, please retry"));
     }
 
     @Test

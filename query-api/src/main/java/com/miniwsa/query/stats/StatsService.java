@@ -1,25 +1,18 @@
 package com.miniwsa.query.stats;
 
-import com.miniwsa.common.error.ValidationError;
-import com.miniwsa.common.time.IsoTimestamps;
 import com.miniwsa.query.stats.dto.StatsSummaryResponse;
+import com.miniwsa.query.web.QueryParameters;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
-import java.util.ArrayList;
-import java.util.List;
 
 /**
  * Checks the query parameters, reads the summary from ClickHouse and shapes the response.
  *
- * <p>The parameters arrive as strings and are checked here rather than by Spring's type conversion, so a bad value
- * gets the same {@code { "errors": [...] }} body as ingestion, with every problem reported at once.
+ * <p>The parameters are read with {@link QueryParameters}, like every endpoint of the query API.
  */
 @Service
 public class StatsService {
-
-    static final String TIMESTAMP_MESSAGE =
-            "must be an ISO-8601 timestamp with Z or an offset, e.g. 2026-05-20T14:00:00Z";
 
     private final StatsRepository repository;
 
@@ -38,43 +31,12 @@ public class StatsService {
      * optional: without it the stats cover every configuration.
      */
     static StatsQuery parse(String configId, String from, String to) {
-        List<ValidationError> errors = new ArrayList<>();
-        Long config = parseConfigId(configId, errors);
-        Instant start = parseTimestamp("from", from, errors);
-        Instant end = parseTimestamp("to", to, errors);
-        if (start != null && end != null && !start.isBefore(end)) {
-            errors.add(ValidationError.ofParameter("to", "must be after from"));
-        }
-        if (!errors.isEmpty()) {
-            throw new InvalidStatsQueryException(errors);
-        }
+        QueryParameters params = new QueryParameters();
+        Long config = params.configId(configId);
+        Instant start = params.timestamp("from", from, true);
+        Instant end = params.timestamp("to", to, true);
+        params.checkRange(start, end);
+        params.throwIfInvalid();
         return new StatsQuery(config, start, end);
-    }
-
-    private static Long parseConfigId(String value, List<ValidationError> errors) {
-        if (value == null || value.isBlank()) {
-            return null;
-        }
-        try {
-            long id = Long.parseLong(value.strip());
-            if (id > 0) {
-                return id;
-            }
-        } catch (NumberFormatException e) {
-            // reported below
-        }
-        errors.add(ValidationError.ofParameter("configId", "must be a positive number"));
-        return null;
-    }
-
-    private static Instant parseTimestamp(String name, String value, List<ValidationError> errors) {
-        if (value == null || value.isBlank()) {
-            errors.add(ValidationError.ofParameter(name, "is required"));
-            return null;
-        }
-        return IsoTimestamps.parse(value.strip()).orElseGet(() -> {
-            errors.add(ValidationError.ofParameter(name, TIMESTAMP_MESSAGE));
-            return null;
-        });
     }
 }

@@ -29,7 +29,7 @@ class QueryApiWithoutClickHouseTest {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.SERVICE_UNAVAILABLE);
         assertThat(response.getHeaders().getFirst("Retry-After")).isEqualTo("5");
         assertThat(response.getBody().path("errors").path(0).path("message").asText())
-                .isEqualTo("statistics are unavailable right now, please retry");
+                .isEqualTo("data is unavailable right now, please retry");
     }
 
     @Test
