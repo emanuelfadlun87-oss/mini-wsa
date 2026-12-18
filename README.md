@@ -3,8 +3,8 @@
 A mini security analytics pipeline: it ingests security events (DLRs), classifies and scores them,
 stores them, and exposes analytics through REST APIs.
 
-> **Status (v0.3-stats, in progress):** ingestion, enrichment and storage run end to end, and the query API
-> serves `GET /v1/stats/summary`. The samples API (v0.4) and the data generator (v0.5) come next.
+> **Status (v0.3-stats):** ingestion, enrichment, storage and the stats API run end to end. The samples API
+> (v0.4) and the data generator (v0.5) come next.
 
 ## Architecture
 
@@ -167,6 +167,15 @@ To move to another Maven version, change `distributionUrl` in that file, or run
 
 ## API
 
+Two apps, each with its own port: the **ingest API** on `8080` (writes) and the **query API** on `8081` (reads).
+Both answer errors in the same shape: `{ "errors": [ { "index", "eventId", "field", "message" } ] }`, with only the
+parts that apply.
+
+| Endpoint | App | What it does |
+|----------|-----|--------------|
+| [`POST /v1/events/ingest`](#post-v1eventsingest) | ingest API, `:8080` | Validates events and publishes them to Kafka |
+| [`GET /v1/stats/summary`](#get-v1statssummary) | query API, `:8081` | Aggregated statistics for a configuration and time range |
+
 ### `POST /v1/events/ingest`
 
 Accepts one event (a JSON object) or a batch (a JSON array, at most 1,000 events).
@@ -257,6 +266,105 @@ Rules for clients:
 Why not make batches atomic? Kafka transactions could do it, but they add latency and complexity, and every
 consumer must read in `read_committed` mode. Dedup in the API wouldn't work either: with several API
 instances, a retry can reach a different instance. Making retries harmless is simpler and works at any scale.
+
+### `GET /v1/stats/summary`
+
+Aggregated statistics over the enriched events, for one configuration or all of them, in a time range.
+
+```bash
+curl -s 'http://localhost:8081/v1/stats/summary?configId=14227&from=2026-05-20T14:00:00Z&to=2026-05-20T15:00:00Z'
+```
+
+**200 OK**, from a live run: 7 SQL injections from one IP (the 7th with the repeat-offender bonus), 3 bot requests
+and 1 XSS. The times are shifted to match the request; use a range around your own events' timestamps.
+
+```json
+{
+  "configId": 14227,
+  "timeRange": { "from": "2026-05-20T14:00:00Z", "to": "2026-05-20T15:00:00Z" },
+  "totalEvents": 11,
+  "byCategory": {
+    "INJECTION": { "count": 7, "avgThreatScore": 77.1 },
+    "BOT": { "count": 3, "avgThreatScore": 10.0 },
+    "XSS": { "count": 1, "avgThreatScore": 55.0 }
+  },
+  "byAction": { "DENY": 7, "MONITOR": 3, "ALERT": 1 },
+  "topAttackers": [
+    { "clientIp": "203.0.113.42", "count": 7, "avgThreatScore": 77.1 },
+    { "clientIp": "198.51.100.7", "count": 3, "avgThreatScore": 10.0 },
+    { "clientIp": "192.0.2.9", "count": 1, "avgThreatScore": 55.0 }
+  ],
+  "topTargetedPaths": [
+    { "path": "/api/v1/login", "count": 7 },
+    { "path": "/products", "count": 3 },
+    { "path": "/admin/users", "count": 1 }
+  ]
+}
+```
+
+**Parameters**
+
+| Parameter | Required | Meaning |
+|-----------|----------|---------|
+| `from` | yes | Start of the range, **inclusive**. ISO-8601 with `Z` or an offset |
+| `to` | yes | End of the range, **exclusive**; must be after `from` |
+| `configId` | no | A positive configuration id. Without it, the stats cover **all configurations** and the response has `"configId": null` |
+
+- **The range is `[from, to)`**, so back-to-back ranges (14:00–15:00, 15:00–16:00) never count an event twice.
+  It filters on the event's `timestamp`, not on when it was received.
+- **`from` and `to` are required**: without a range, a query would read the whole history, the expensive case at
+  scale.
+- **Offsets are converted to UTC**, and `timeRange` is always in UTC. In a URL, encode the offset's `+` as `%2B`
+  (`from=2026-05-20T16:00:00%2B02:00`), or it arrives as a space.
+
+**What the fields mean**
+
+- `totalEvents`: the events in the range, each counted once (see *Duplicates* below).
+- `byCategory`: count and average threat score per `rule.category`; `byAction`: count per `action`. Only values
+  that occur are listed, largest count first.
+- `topAttackers`, `topTargetedPaths`: the 10 client IPs and the 10 paths with the most events, largest first.
+  Ties are ordered by IP or path, so the same request always gives the same answer.
+- `avgThreatScore`: rounded to one decimal, half-up (72.25 → 72.3).
+
+**Errors**
+
+```bash
+curl -s 'http://localhost:8081/v1/stats/summary?configId=abc&to=2026-05-20T14:00:00Z'
+```
+
+```json
+{ "errors": [
+  { "field": "configId", "message": "must be a positive number" },
+  { "field": "from", "message": "is required" }
+] }
+```
+
+| Status | When |
+|--------|------|
+| 200 | The statistics (an empty range gives `totalEvents: 0` and empty lists) |
+| 400 | A missing or malformed parameter, or `to` not after `from`. Every problem is reported at once |
+| 503 | ClickHouse is unreachable (no connection within 3 s); retry after the `Retry-After` header (5 s). The ingest API isn't affected |
+
+**How it works**
+
+- Five SQL queries on ClickHouse (total, by category, by action, top attackers, top paths), aggregated at query
+  time over the stored events: any range or configuration works without preparing anything in advance.
+- Every query reads `FROM security_events FINAL WHERE [config_id = ? AND] timestamp >= ? AND timestamp < ?`:
+  - **Duplicates:** `FINAL` collapses copies of an event that ClickHouse hasn't merged yet (a retried request, a
+    replayed micro-batch), so nothing is counted twice.
+  - **Cost:** the filter is on the start of the table's sorting key (`config_id, timestamp`) and its daily
+    partitions, so ClickHouse reads only the data in range, and `FINAL`'s extra work stays limited to it.
+- **Freshness:** processing is asynchronous, so an event appears in the stats about 1–2 seconds after the ingest
+  API's 201.
+
+**Alternatives considered**
+
+- **One query with `GROUPING SETS`** instead of five: one round trip, and all numbers from the same snapshot, but
+  much harder SQL. The five queries are simple and each takes milliseconds.
+- **Pre-aggregation** (a `SummingMergeTree` per minute, fed by a materialized view): far cheaper at very large
+  scale, but every new kind of statistic needs its own table. Querying the raw events is fast enough here.
+- **`argMax` / `LIMIT 1 BY event_id` instead of `FINAL`**: other ways to skip duplicates. `FINAL` is the clearest,
+  and is cheap once limited to the range.
 
 ## Classification and threat scoring
 
@@ -519,7 +627,10 @@ Where the assignment leaves room, these are the choices made (the defaults can b
 - **Required and optional fields** are as listed under [Validation rules](#api).
 - **Ingestion is idempotent on `eventId`**: a client may resend an event, and it's counted once.
 - **Processing is asynchronous**: a 201 means the events are stored in Kafka; they're enriched and visible in
-  ClickHouse about 1–2 seconds later.
+  ClickHouse, and in the stats, about 1–2 seconds later.
+- **Stats need a time range**: `from` and `to` are required, with `to` exclusive. `configId` is optional, and
+  without it the stats cover all configurations, as the assignment says.
+- **The stats range filters on the event `timestamp`**, the time of the attack, not on `receivedAt`.
 
 ## Known limitations
 
@@ -540,5 +651,11 @@ Where the assignment leaves room, these are the choices made (the defaults can b
   delay). Nothing is lost, but a retry with backoff inside the writer would be quieter.
 - **A duplicate that arrives after the stream processor's watermark** passes its dedup step. ClickHouse still
   stores it once, but it may already have counted towards that IP's repeat-offender bonus.
-- **If Kafka is down when the API starts and `raw-events` doesn't exist yet**, the topic isn't created, and
-  every ingest gets 503 until the API is restarted with Kafka up (auto-creation is off in Kafka).
+- **The five stats queries don't share one snapshot**: an event stored between two of them can make
+  `totalEvents` and the lists differ by a few events. Fine for a dashboard that refreshes every few seconds; one
+  `GROUPING SETS` query would avoid it.
+- **The stats API has no caching or rate limiting.** Every request aggregates in ClickHouse; at many dashboards,
+  a short cache (the same question is asked again and again) or a per-client rate limit would protect it.
+- **No authentication** on either API: every caller sees every configuration's data.
+- **If Kafka is down when the ingest API starts and `raw-events` doesn't exist yet**, the topic isn't created, and
+  every ingest gets 503 until the ingest API is restarted with Kafka up (auto-creation is off in Kafka).
