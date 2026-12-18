@@ -1,23 +1,24 @@
 # Mini WSA
 
 A mini security analytics pipeline: it ingests security events (DLRs), classifies and scores them,
-stores them, and exposes analytics through a REST API.
+stores them, and exposes analytics through REST APIs.
 
-> **Status (v0.2-enrichment):** ingestion, enrichment and storage run end to end. The stats and samples APIs
-> (v0.3, v0.4) and the data generator (v0.5) come next.
+> **Status (v0.3-stats, in progress):** ingestion, enrichment and storage run end to end, and the query API
+> serves `GET /v1/stats/summary`. The samples API (v0.4) and the data generator (v0.5) come next.
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    clients["Clients<br/>(edge, data generator)"] -->|"POST /v1/events/ingest"| api["Ingest API<br/>Spring Boot"]
+    clients["Clients<br/>(edge, data generator)"] -->|"POST /v1/events/ingest"| api["Ingest API<br/>Spring Boot :8080"]
     api -->|"key = clientIp<br/>acks=all"| kafka[("Kafka<br/>raw-events<br/>6 partitions")]
     kafka --> stream["Stream processor<br/>Spark Structured Streaming"]
     stream -->|"one INSERT per<br/>micro-batch"| clickhouse[("ClickHouse<br/>security_events")]
-    clickhouse -.->|"SQL"| stats["Stats and samples APIs<br/>(v0.3, v0.4)"]
+    clickhouse -.->|"SQL"| query["Query API<br/>Spring Boot :8081<br/>stats, samples"]
+    dashboards["Dashboards, analysts"] -->|"GET /v1/stats/summary"| query
 ```
 
-1. **Ingest API** (`api`, Spring Boot): validates each event, adds `receivedAt`, and publishes it to Kafka. It
+1. **Ingest API** (`ingest-api`, Spring Boot, port 8080): validates each event, adds `receivedAt`, and publishes it to Kafka. It
    answers 201 only after Kafka has stored every event of the request. It keeps no state, so it can run as
    several instances behind a load balancer.
 2. **Kafka** (`raw-events`): the buffer between ingestion and processing. The API keeps accepting events when
@@ -25,8 +26,9 @@ flowchart LR
 3. **Stream processor** (`stream-processor`, Spark): reads Kafka in micro-batches of one second, drops
    duplicates, classifies each event, computes its threat score with a per-IP repeat-offender window kept as
    Spark state, and writes the enriched rows to ClickHouse.
-4. **ClickHouse**: stores the enriched events for fast time-range aggregations. The stats and samples APIs
-   will query it with SQL.
+4. **ClickHouse**: stores the enriched events for fast time-range aggregations.
+5. **Query API** (`query-api`, Spring Boot, port 8081): the read side. `GET /v1/stats/summary` aggregates the
+   events with SQL; the samples endpoint comes in v0.4. It only knows ClickHouse, not Kafka.
 
 An event is typically in ClickHouse 1–2 seconds after the API's 201.
 
@@ -38,6 +40,11 @@ An event is typically in ClickHouse 1–2 seconds after the API's 201.
   partitions. The repeat-offender rule is per IP, so Spark groups by the same key.
 - **The rules are plain Java** (`domain`: `AttackClassifier`, `ThreatScorer`, `RepeatOffenderWindow`), tested
   without Spark. The Spark job only feeds them events and stores their state.
+- **Writes and reads are separate apps** (`ingest-api` and `query-api`), connected only through Kafka, Spark
+  and ClickHouse. Their loads differ: ingestion follows attack traffic (huge, bursty), queries follow
+  dashboards (few, but each aggregates many rows). So each scales on its own (many ingest instances, few query
+  instances, with ClickHouse doing the heavy reading), deploys on its own, and fails on its own: ClickHouse
+  down makes stats answer 503 while ingestion keeps accepting events.
 - **Spark runs as its own program**, not inside Spring Boot: the two need different versions of the same
   libraries, and they scale and fail independently.
 - **At-least-once, made harmless by `eventId`.** Events can be sent twice (client retries, replayed
@@ -48,7 +55,7 @@ An event is typically in ClickHouse 1–2 seconds after the API's 201.
 
 ## Tech stack
 
-- Java 21, Spring Boot 3.5 (REST API)
+- Java 21, Spring Boot 3.5 (the two REST APIs)
 - Apache Kafka (ingestion buffer: the API publishes accepted events to the `raw-events` topic)
 - Apache Spark 4.3 Structured Streaming (the stream processor: dedup, classification and threat scoring)
 - ClickHouse 26.8 (analytics storage)
@@ -58,8 +65,10 @@ An event is typically in ClickHouse 1–2 seconds after the API's 201.
 
 | Module   | What it holds |
 |----------|---------------|
-| `domain` | Plain Java domain model and logic, with no framework dependencies, so the API and the Spark job can share it |
-| `api`    | Spring Boot REST API |
+| `domain` | Plain Java domain model and logic, with no framework dependencies, so the APIs and the Spark job can share it |
+| `api-common` | What both APIs share: the error format (`ErrorResponse`, `ValidationError`) and the ISO timestamp rule |
+| `ingest-api` | Spring Boot app: `POST /v1/events/ingest`, publishes to Kafka |
+| `query-api` | Spring Boot app: `GET /v1/stats/summary` (and later samples), reads ClickHouse |
 | `stream-processor` | Spark Structured Streaming job, run as its own program (not inside Spring) |
 
 ## Prerequisites
@@ -77,30 +86,33 @@ You don't need Maven installed: the project includes the Maven wrapper (see belo
 docker compose up -d --build
 ```
 
-This builds the API and stream processor images (the first build takes a few minutes: Maven downloads the
+This builds the two API images and the stream processor image (the first build takes a few minutes: Maven downloads the
 dependencies inside the build) and starts everything, each service waiting until the ones it needs are healthy:
 
 | Service | Port on your machine | What it is |
 |---------|----------------------|------------|
 | `kafka` | 9092 | Kafka (KRaft, one node) |
 | `clickhouse` | 8123 | ClickHouse (HTTP and JDBC) |
-| `api` | 8080 | The API: ingests into Kafka (and creates the `raw-events` topic at startup), reads ClickHouse for stats |
+| `ingest-api` | 8080 | The ingest API: publishes to Kafka, and creates the `raw-events` topic at startup |
+| `query-api` | 8081 | The query API: stats from ClickHouse |
 | `stream-processor` | 4040 (Spark UI) | Reads Kafka, enriches, writes to ClickHouse |
 
-Then send events to `http://localhost:8080/v1/events/ingest` (see [API](#api)) and query ClickHouse
-(see [Stream processor](#stream-processor)). `docker compose ps` shows the state of each service,
+Then send events to `http://localhost:8080/v1/events/ingest` (see [API](#api)), read the stats from
+`http://localhost:8081/v1/stats/summary`, or query ClickHouse directly (see
+[Stream processor](#stream-processor)). `docker compose ps` shows the state of each service,
 `docker compose logs -f stream-processor` follows one service's logs.
 
-- **Both images are built from source** in a two-stage Dockerfile (`api/Dockerfile`,
-  `stream-processor/Dockerfile`): the Maven wrapper on a JDK 21 image compiles and packages, and the final image
-  holds only a Java 21 JRE and the jar, run by a non-root user. The tests aren't run in the image build (they
-  need Docker themselves); `./mvnw verify` runs them.
+- **The images are built from source**, each with a two-stage Dockerfile (`ingest-api/Dockerfile`,
+  `query-api/Dockerfile`, `stream-processor/Dockerfile`): the Maven wrapper on a JDK 21 image compiles and
+  packages, and the final image holds only a Java 21 JRE and the jar, run by a non-root user. The tests aren't
+  run in the image build (they need Docker themselves); `./mvnw verify` runs them.
 - **Inside the compose network**, services reach each other by name: Kafka is `kafka:29092`, ClickHouse is
   `clickhouse:8123`. The containers get these through environment variables; the defaults in the code
   (`localhost`) are for running on your machine.
 - **The stream processor's checkpoint** is on the `stream-checkpoints` volume, so it survives restarts and
   recreated containers. If the job fails (for example, ClickHouse is down), it exits and Docker restarts it; it
-  resumes from the checkpoint, and the events wait in Kafka meanwhile. The API keeps accepting events.
+  resumes from the checkpoint, and the events wait in Kafka meanwhile. The ingest API keeps accepting events,
+  and the query API answers 503 until ClickHouse is back.
 - `docker compose down` stops and removes the containers and keeps the data; `docker compose down -v` also
   deletes the volumes: the stored events and the checkpoint.
 
@@ -113,23 +125,26 @@ docker compose up -d kafka clickhouse
 # build and run the tests (Docker must be running: the integration tests start their own Kafka and ClickHouse)
 ./mvnw verify
 
-# run the API
-java -jar api/target/api-0.1.0-SNAPSHOT.jar
+# run the ingest API (port 8080) and the query API (port 8081), each in its own terminal
+java -jar ingest-api/target/ingest-api-0.1.0-SNAPSHOT.jar
+java -jar query-api/target/query-api-0.1.0-SNAPSHOT.jar
 
 # run the stream processor (in another terminal); it writes the enriched events to ClickHouse
 java -jar stream-processor/target/stream-processor.jar
 ```
 
-Or run `MiniWsaApplication` and `StreamProcessorApp` from your IDE. Start Kafka first: the API creates the
-`raw-events` topic (6 partitions) when it starts. If the `api` or `stream-processor` containers are running,
-stop them first (`docker compose stop api stream-processor`): they use the same ports and the same topic.
+Or run `IngestApiApplication`, `QueryApiApplication` and `StreamProcessorApp` from your IDE. Start Kafka first:
+the ingest API creates the `raw-events` topic (6 partitions) when it starts. If the app containers are running,
+stop them first (`docker compose stop ingest-api query-api stream-processor`): they use the same ports and the
+same topic.
 
 Health checks:
 
-- `curl http://localhost:8080/actuator/health/liveness`: is the API running? Docker Compose uses this one.
-- `curl http://localhost:8080/actuator/health`: every component, including `db` (ClickHouse, which the stats
-  API reads). With ClickHouse down it reports `DOWN`, but the API keeps accepting events: ingestion only needs
-  Kafka, and the connection pool doesn't stop the API from starting.
+- Ingest API: `curl http://localhost:8080/actuator/health`.
+- Query API: `curl http://localhost:8081/actuator/health/liveness` (is the app running? Docker Compose uses
+  this one) and `curl http://localhost:8081/actuator/health` (every component, including `db`, which is
+  ClickHouse). With ClickHouse down the full health reports `DOWN`, but the app keeps running and answers 503:
+  restarting it wouldn't bring ClickHouse back, and the connection pool doesn't stop it from starting.
 
 To see what the API published:
 
@@ -452,7 +467,13 @@ ClickHouse with [Testcontainers](https://testcontainers.com/), using the same im
 | `RepeatOffenderWindowTest` | The 7th event in 10 minutes is the first repeat offender; exactly 10 minutes old counts, 10 minutes + 1 ms doesn't; same timestamps; late events; eviction; serialization; a 10,000-event burst |
 | `EnrichedEventTest` | Attack type and score together; scores outside 0–100 are refused |
 
-**`api`: ingestion**
+**`api-common`**
+
+| Test | What it covers |
+|------|----------------|
+| `IsoTimestampsTest` | ISO-8601 with `Z` or an offset, converted to UTC; no zone is refused |
+
+**`ingest-api`: ingestion**
 
 | Test | What it covers |
 |------|----------------|
@@ -460,12 +481,17 @@ ClickHouse with [Testcontainers](https://testcontainers.com/), using the same im
 | `EventValidatorTest` | Per-event errors with index, UTC timestamps, the 5-minute clock-skew rule |
 | `IngestControllerTest`, `IngestControllerPartialTest` | HTTP behaviour (201/400/413/415/503) with a mocked publisher |
 | `KafkaEventPublisherTest` | Message key, topic and JSON format; Kafka failures and timeouts |
-| `IngestWithoutClickHouseTest` | With ClickHouse unreachable, the API still starts, ingests (201) and reports liveness `UP`, while the full health shows `db` `DOWN` |
+| `IngestKafkaIntegrationTest` | **The whole API** on a real port, publishing to a real Kafka. Checks key = clientIp, payload and `receivedAt`, 6 partitions, per-IP order, and that rejected requests publish nothing |
+
+**`query-api`: stats**
+
+| Test | What it covers |
+|------|----------------|
 | `StatsQueryTest` | A stats query needs `from` and `to`, with `from` before `to` |
 | `StatsRepositoryTest` | The stats SQL against a real ClickHouse (same init script as compose): counts and averages by category, action, attacker and path; an event stored twice counts once (`FINAL`, with merges stopped so the copy really exists); `[from, to)` edges; one configuration or all; top 10 with ties in name order; an empty range |
 | `StatsControllerTest` | HTTP behaviour of `GET /v1/stats/summary` with a mocked repository: the assignment's JSON shape, rounding, `configId` omitted, offsets converted to UTC, every 400 case, 503 when ClickHouse is unreachable, and that a SQL bug isn't disguised as 503 |
 | `StatsSummaryResponseTest` | Averages rounded to one decimal, half-up |
-| `IngestKafkaIntegrationTest` | **The whole API** on a real port, publishing to a real Kafka. Checks key = clientIp, payload and `receivedAt`, 6 partitions, per-IP order, and that rejected requests publish nothing |
+| `QueryApiWithoutClickHouseTest` | The whole query API with ClickHouse unreachable: it starts, answers 503 with `Retry-After`, liveness is `UP` and the full health shows `db` `DOWN` |
 
 **`stream-processor`: enrichment and storage**
 

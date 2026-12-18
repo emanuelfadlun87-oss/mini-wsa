@@ -52,27 +52,44 @@ services:
       timeout: 5s
       retries: 20
 
-  api:
+  ingest-api:
     build:
-      context: .                  # the repository root: the build needs the root pom and the domain module
-      dockerfile: api/Dockerfile
-    image: mini-wsa-api
-    container_name: mini-wsa-api
+      context: .                  # the repository root: the build needs the root pom and the shared modules
+      dockerfile: ingest-api/Dockerfile
+    image: mini-wsa-ingest-api
+    container_name: mini-wsa-ingest-api
     ports:
       - "8080:8080"
     environment:
       # Inside the compose network Kafka is "kafka:29092" (localhost:9092 is only for your machine).
       # Spring Boot reads this variable in place of spring.kafka.bootstrap-servers from application.yml.
       SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:29092
-      # Read by the stats and samples APIs (Spring Boot reads it in place of spring.datasource.url)
-      SPRING_DATASOURCE_URL: jdbc:clickhouse://clickhouse:8123/mini_wsa
     depends_on:
       kafka:
         condition: service_healthy
     restart: unless-stopped
     healthcheck:
-      # Liveness, not the full health: the API must count as healthy (and keep ingesting) while ClickHouse is down.
-      test: ["CMD-SHELL", "curl -sf http://localhost:8080/actuator/health/liveness > /dev/null"]
+      test: ["CMD-SHELL", "curl -sf http://localhost:8080/actuator/health > /dev/null"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  query-api:
+    build:
+      context: .
+      dockerfile: query-api/Dockerfile
+    image: mini-wsa-query-api
+    container_name: mini-wsa-query-api
+    ports:
+      - "8081:8081"
+    environment:
+      # Spring Boot reads this variable in place of spring.datasource.url from application.yml.
+      SPRING_DATASOURCE_URL: jdbc:clickhouse://clickhouse:8123/mini_wsa
+    # No depends_on: it starts without ClickHouse and answers 503 until ClickHouse is up.
+    restart: unless-stopped
+    healthcheck:
+      # Liveness, not the full health: a ClickHouse outage shouldn't mark the API unhealthy (restarting it won't help).
+      test: ["CMD-SHELL", "curl -sf http://localhost:8081/actuator/health/liveness > /dev/null"]
       interval: 5s
       timeout: 5s
       retries: 30
@@ -95,8 +112,8 @@ services:
     depends_on:
       clickhouse:
         condition: service_healthy
-      # The API creates the raw-events topic when it starts (auto-creation is off in Kafka).
-      api:
+      # The ingest API creates the raw-events topic when it starts (auto-creation is off in Kafka).
+      ingest-api:
         condition: service_healthy
     # If the query fails (e.g. ClickHouse is down), the job exits; Docker restarts it and it resumes from the
     # checkpoint, so no event is lost or scored twice.

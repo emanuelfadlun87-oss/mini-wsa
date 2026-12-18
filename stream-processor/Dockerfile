@@ -9,7 +9,9 @@ WORKDIR /src
 COPY .mvn .mvn
 COPY mvnw pom.xml ./
 # Maven reads every module listed in the root pom, so each module's pom must exist, even unbuilt ones.
-COPY api/pom.xml api/pom.xml
+COPY api-common/pom.xml api-common/pom.xml
+COPY ingest-api/pom.xml ingest-api/pom.xml
+COPY query-api/pom.xml query-api/pom.xml
 COPY domain domain
 COPY stream-processor stream-processor
 # The cache mount keeps downloaded dependencies between builds (it's not part of the image).

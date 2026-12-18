@@ -20,7 +20,9 @@
 
     <modules>
         <module>domain</module>
-        <module>api</module>
+        <module>api-common</module>
+        <module>ingest-api</module>
+        <module>query-api</module>
         <module>stream-processor</module>
     </modules>
 
@@ -28,7 +30,7 @@
         <java.version>21</java.version>
         <!-- Overrides Spring Boot's 1.21.3: that version can't talk to Docker Engine 29 (API version too old) -->
         <testcontainers.version>1.21.4</testcontainers.version>
-        <!-- The same driver version as stream-processor (which has its own pom, without this parent) -->
+        <!-- ClickHouse driver for query-api; stream-processor (its own pom, without this parent) uses the same version -->
         <clickhouse-jdbc.version>0.11.3</clickhouse-jdbc.version>
     </properties>
 
@@ -37,6 +39,11 @@
             <dependency>
                 <groupId>com.miniwsa</groupId>
                 <artifactId>domain</artifactId>
+                <version>${project.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>com.miniwsa</groupId>
+                <artifactId>api-common</artifactId>
                 <version>${project.version}</version>
             </dependency>
         </dependencies>

@@ -1,0 +1,35 @@
+spring:
+  application:
+    name: mini-wsa-query-api
+  datasource:
+    # ClickHouse, read by the stats and samples endpoints. Override with SPRING_DATASOURCE_URL
+    # (e.g. jdbc:clickhouse://clickhouse:8123/mini_wsa inside docker compose).
+    url: jdbc:clickhouse://localhost:8123/mini_wsa
+    username: mini_wsa
+    password: mini_wsa
+    driver-class-name: com.clickhouse.jdbc.Driver
+    hikari:
+      # Start even if ClickHouse is unreachable (connections are opened on first use): the API comes up and
+      # answers 503 until ClickHouse is back, instead of failing to start.
+      initialization-fail-timeout: -1
+      # A request waits at most 3 s for a connection, then fails (503), instead of hanging for the default 30 s.
+      connection-timeout: 3000
+      maximum-pool-size: 10
+
+server:
+  # The ingest API is on 8080.
+  port: 8081
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      # /actuator/health lists each component ("db" is ClickHouse), so you can see what is down.
+      show-components: always
+      # /actuator/health/liveness: is the app itself running? It doesn't check ClickHouse, so a ClickHouse outage
+      # doesn't make Docker restart the API, which wouldn't help. /actuator/health/readiness: ready for traffic.
+      probes:
+        enabled: true
