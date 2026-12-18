@@ -738,7 +738,8 @@ ClickHouse with [Testcontainers](https://testcontainers.com/), using the same im
 
 | Test | What it covers |
 |------|----------------|
-| `EventGeneratorTest` | The requested count with unique ids; timestamps in order, spread over the span and never in the future; the same seed gives the same events; required fields filled; IPs valid and from the documentation ranges; every category and action; DENY most common; status code from the action; some optional fields empty |
+| `EventGeneratorTest` | The requested count with unique ids; timestamps in order, spread over the span and never in the future; the same seed gives the same events; required fields filled; IPs valid and from reserved ranges; every category and action; DENY most common; status code from the action; some optional fields empty |
+| `AttackWaveTest` | The requested share of events in waves; a wave is one IP with one rule on one path of one site, 20–150 events within 2 minutes; run through the real `RepeatOffenderWindow`, over 80% of wave events get the bonus and under 1% of background events do; wave IPs are the top 10 attackers; shares 0 and 1; a span shorter than a wave |
 | `JsonTest` | The exact JSON the ingest API receives: the assignment's field names and nesting, ISO-8601 times, exact enum names, empty fields left out, no `receivedAt` |
 
 Testcontainers is pinned to 1.21.4, because the 1.21.3 that Spring Boot manages can't talk to Docker Engine 29.

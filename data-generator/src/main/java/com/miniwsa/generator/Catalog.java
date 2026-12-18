@@ -90,10 +90,19 @@ final class Catalog {
             new Location("NL", "Amsterdam"), new Location("KR", "Seoul"), new Location("VN", "Hanoi"),
             new Location("US", null));
 
-    /**
-     * Address ranges reserved for documentation (RFC 5737 and RFC 3849), so a generated IP is never someone's real
-     * address.
+    /*
+     * Only reserved ranges, so a generated IP is never someone's real address. Attackers and background use different
+     * ones: 6,000 background events in 10 minutes over the 762 documentation addresses is about 8 per IP, and 28% of
+     * them would get the repeat-offender bonus (measured). On the large range below, none do, so the bonus marks the
+     * attack waves (about 92% of their events) and nothing else.
      */
-    static final List<String> IPV4_PREFIXES = List.of("192.0.2.", "198.51.100.", "203.0.113.");
+
+    /** Attack-wave sources: the documentation ranges (RFC 5737), like the assignment's 203.0.113.42. */
+    static final List<String> ATTACKER_PREFIXES = List.of("192.0.2.", "198.51.100.", "203.0.113.");
+
+    /** Background sources: the benchmarking range 198.18.0.0/15 (RFC 2544), 131,072 addresses. */
+    static final List<String> BACKGROUND_PREFIXES = List.of("198.18.", "198.19.");
+
+    /** IPv6 background sources: the documentation prefix (RFC 3849). */
     static final String IPV6_PREFIX = "2001:db8::";
 }

@@ -25,7 +25,7 @@ class EventGeneratorTest {
 
     private static List<GeneratedEvent> generate(long seed, int count) {
         return new EventGenerator(new Random(seed), CLOCK)
-                .generate(new GeneratorSettings(count, Duration.ofMinutes(10), List.of(14227L, 20001L)));
+                .generate(new GeneratorSettings(count, Duration.ofMinutes(10), List.of(14227L, 20001L), 0.4));
     }
 
     @Test
@@ -73,11 +73,12 @@ class EventGeneratorTest {
     }
 
     @Test
-    void clientIpsAreValidAddressesFromTheDocumentationRanges() throws Exception {
+    void clientIpsAreValidAddressesFromReservedRanges() throws Exception {
         List<String> ips = generate(4, 2_000).stream().map(GeneratedEvent::clientIp).toList();
 
         for (String ip : ips) {
-            assertThat(ip).matches("(192\\.0\\.2|198\\.51\\.100|203\\.0\\.113)\\.\\d{1,3}|2001:db8::[0-9a-f]{1,4}");
+            assertThat(ip).matches("(192\\.0\\.2|198\\.51\\.100|203\\.0\\.113|198\\.1[89]\\.\\d{1,3})\\.\\d{1,3}"
+                    + "|2001:db8::[0-9a-f]{1,4}");
             InetAddress.getByName(ip); // a literal address is parsed, never looked up; throws if it's invalid
         }
         assertThat(ips).anyMatch(ip -> ip.contains(":")).anyMatch(ip -> ip.contains("."));
@@ -124,9 +125,12 @@ class EventGeneratorTest {
 
     @Test
     void rejectsSettingsThatMakeNoSense() {
-        assertThatIllegalArgumentException().isThrownBy(() -> new GeneratorSettings(0, Duration.ofMinutes(1), List.of(1L)));
-        assertThatIllegalArgumentException().isThrownBy(() -> new GeneratorSettings(1, Duration.ZERO, List.of(1L)));
-        assertThatIllegalArgumentException().isThrownBy(() -> new GeneratorSettings(1, Duration.ofMinutes(1), List.of()));
-        assertThatIllegalArgumentException().isThrownBy(() -> new GeneratorSettings(1, Duration.ofMinutes(1), List.of(0L)));
+        assertThatIllegalArgumentException().isThrownBy(() -> new GeneratorSettings(0, Duration.ofMinutes(1), List.of(1L), 0.4));
+        assertThatIllegalArgumentException().isThrownBy(() -> new GeneratorSettings(1, Duration.ZERO, List.of(1L), 0.4));
+        assertThatIllegalArgumentException().isThrownBy(() -> new GeneratorSettings(1, Duration.ofMinutes(1), List.of(), 0.4));
+        assertThatIllegalArgumentException().isThrownBy(() -> new GeneratorSettings(1, Duration.ofMinutes(1), List.of(0L), 0.4));
+        assertThatIllegalArgumentException().isThrownBy(() -> new GeneratorSettings(1, Duration.ofMinutes(1), List.of(1L), 1.5));
+        assertThatIllegalArgumentException().isThrownBy(() -> new GeneratorSettings(1, Duration.ofMinutes(1), List.of(1L), -0.1));
+        assertThatIllegalArgumentException().isThrownBy(() -> new GeneratorSettings(1, Duration.ofMinutes(1), List.of(1L), Double.NaN));
     }
 }
