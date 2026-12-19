@@ -1048,3 +1048,17 @@ Where the assignment leaves room, these are the choices made (the defaults can b
 - **No authentication** on either API: every caller sees every configuration's data.
 - **If Kafka is down when the ingest API starts and `raw-events` doesn't exist yet**, the topic isn't created, and
   every ingest gets 503 until the ingest API is restarted with Kafka up (auto-creation is off in Kafka).
+
+## What I would improve with more time
+
+1. **Authentication and authorization.** Today anyone who can reach the APIs can send events or read every
+   configuration's data. Users would log in through an identity provider (such as Keycloak), and the query API would
+   receive a signed token with their role and their configurations. It would only return data of those configurations,
+   also when `configId` is omitted. The edge servers that send events would identify themselves with a certificate (mTLS).
+2. **Monitoring.** If the stream processor stops, both APIs still answer normally, but the statistics silently get
+   old. I would measure first how many events are waiting in Kafka (the lag) and how long an event takes to become
+   visible in ClickHouse, with Prometheus and Grafana, and send a warning when either keeps growing.
+3. **Running on several machines.** Spark, Kafka and ClickHouse each run as a single node, so losing one stops part
+   of the system. I would start with Spark: the scoring is already split by `clientIp`, so its code wouldn't change,
+   but the job would run on a cluster, with its checkpoint on shared storage (such as S3) and more partitions. Kafka
+   and ClickHouse would keep copies of the data on several nodes.
