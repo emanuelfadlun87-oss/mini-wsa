@@ -835,7 +835,7 @@ ClickHouse with [Testcontainers](https://testcontainers.com/), using the same im
 | `KafkaEventPublisherTest` | Message key, topic and JSON format; Kafka failures and timeouts |
 | `IngestKafkaIntegrationTest` | **The whole API** on a real port, publishing to a real Kafka. Checks key = clientIp, payload and `receivedAt`, 6 partitions, per-IP order, and that rejected requests publish nothing |
 
-**`query-api`: stats and samples**
+**`query-api`: stats, samples and time series**
 
 | Test | What it covers |
 |------|----------------|
@@ -851,6 +851,8 @@ ClickHouse with [Testcontainers](https://testcontainers.com/), using the same im
 | `SamplesRepositoryTest` | The samples SQL against a real ClickHouse: every column read back into the domain `EnrichedEvent` (empty optional fields as `null`), newest first with `eventId` breaking ties, each filter and their combination, `[from, to)` with either end optional, consecutive pages covering every event once with the same total, an offset past the end, an event stored twice listed once |
 | `SamplesControllerTest` | HTTP behaviour of `GET /v1/events/samples` with a mocked repository: every field in the ingest shape plus `receivedAt`, `attackType`, `threatScore`; empty optional fields left out; defaults (`limit` 20, `offset` 0); every filter passed on; each end of the range optional; every bad parameter in one 400; the bounds of `limit` and `offset`; 503 |
 | `SamplesIntegrationTest` | **The whole query API** on a real port, reading a real ClickHouse: a stored event with every field over HTTP, all five filters together, paging through every event once newest first (a duplicate listed once), a `+02:00` offset, a 400 |
+| `TimeSeriesQueryTest` | The bucket arithmetic without a database: rounding down on the UTC clock, how many buckets a range touches, empty buckets filled with 0, at most 1,500 buckets |
+| `TimeSeriesRepositoryTest` | The time-series SQL against a real ClickHouse: counts per bucket with 0 for a quiet one, partial first and last buckets, the configuration filter, an event stored twice counted once, buckets adding up to the summary's `totalEvents` for every interval |
 
 **`stream-processor`: enrichment and storage**
 
