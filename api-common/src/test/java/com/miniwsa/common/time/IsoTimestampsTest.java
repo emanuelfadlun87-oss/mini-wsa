@@ -6,8 +6,10 @@ import java.time.Instant;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+/** The timestamp rule both APIs use: ISO-8601 with a zone, converted to UTC, with a four-digit year. */
 class IsoTimestampsTest {
 
+    /** The second one is 16:32 in a +02:00 zone: the same moment as 14:32 UTC. */
     @Test
     void parsesZAndOffsetsToUtc() {
         assertThat(IsoTimestamps.parse("2026-05-20T14:32:10Z")).contains(Instant.parse("2026-05-20T14:32:10Z"));
@@ -28,6 +30,7 @@ class IsoTimestampsTest {
         assertThat(IsoTimestamps.parse("9999-12-31T23:00:00-02:00")).isEmpty();
     }
 
+    /** Without a zone we couldn't know which moment it means, so nothing is guessed. */
     @Test
     void rejectsMissingZoneAndGarbage() {
         assertThat(IsoTimestamps.parse("2026-05-20T14:32:10")).isEmpty();

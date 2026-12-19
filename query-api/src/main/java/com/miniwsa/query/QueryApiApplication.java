@@ -10,6 +10,7 @@ import org.springframework.boot.autoconfigure.SpringBootApplication;
 @SpringBootApplication
 public class QueryApiApplication {
 
+    /** Starts the embedded web server and creates every bean Spring finds in this package and the ones below it. */
     public static void main(String[] args) {
         SpringApplication.run(QueryApiApplication.class, args);
     }

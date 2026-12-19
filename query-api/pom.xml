@@ -4,6 +4,7 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
+    <!-- The root pom: versions and plugin settings come from there. -->
     <parent>
         <groupId>com.miniwsa</groupId>
         <artifactId>mini-wsa</artifactId>
@@ -17,18 +18,22 @@
     <dependencies>
         <dependency>
             <groupId>com.miniwsa</groupId>
+            <!-- EnrichedEvent and the enums -->
             <artifactId>domain</artifactId>
         </dependency>
         <dependency>
             <groupId>com.miniwsa</groupId>
+            <!-- The error format and the timestamp rule, shared with the ingest API -->
             <artifactId>api-common</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
+            <!-- REST controllers, JSON and the embedded Tomcat server -->
             <artifactId>spring-boot-starter-web</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
+            <!-- Health checks under /actuator/health, used by docker compose -->
             <artifactId>spring-boot-starter-actuator</artifactId>
         </dependency>
         <!-- Reads ClickHouse for the stats and samples endpoints: JdbcTemplate over a HikariCP connection pool -->
@@ -57,6 +62,7 @@
 
         <dependency>
             <groupId>org.springframework.boot</groupId>
+            <!-- JUnit, AssertJ, Mockito and MockMvc -->
             <artifactId>spring-boot-starter-test</artifactId>
             <scope>test</scope>
         </dependency>
@@ -72,6 +78,7 @@
         <plugins>
             <plugin>
                 <groupId>org.springframework.boot</groupId>
+                <!-- Packs the app and all its libraries into one jar that runs with java -jar -->
                 <artifactId>spring-boot-maven-plugin</artifactId>
             </plugin>
         </plugins>

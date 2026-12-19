@@ -51,6 +51,7 @@ class EndToEndTest {
     @Container
     static final GenericContainer<?> clickHouse = ClickHouseTestSupport.container();
 
+    /** A temporary folder that JUnit deletes at the end. Both runs of the query use it, like a restarted container. */
     @TempDir
     static Path checkpointDir;
 
@@ -58,6 +59,7 @@ class EndToEndTest {
     private static SparkSession spark;
     private static KafkaProducer<String, String> producer;
 
+    /** Prepares what the job needs: the topic, a producer that plays the ingest API, and a Spark session. */
     @BeforeAll
     static void start() throws Exception {
         try (Admin admin = Admin.create(Map.of(AdminClientConfig.BOOTSTRAP_SERVERS_CONFIG, kafka.getBootstrapServers()))) {
@@ -127,6 +129,7 @@ class EndToEndTest {
         producer.send(new ProducerRecord<>(TOPIC, clientIp, json)).get();
     }
 
+    /** Event id to score, for every event in ClickHouse. */
     private static Map<String, Integer> scores() throws Exception {
         Map<String, Integer> scores = new LinkedHashMap<>();
         try (Connection connection = ClickHouseTestSupport.connect(clickHouse);
@@ -140,6 +143,7 @@ class EndToEndTest {
         return scores;
     }
 
+    /** A map that keeps its order, from a list of key, value, key, value (Map.of doesn't keep it). */
     private static Map<String, Integer> ordered(Object... keysAndValues) {
         Map<String, Integer> map = new LinkedHashMap<>();
         for (int i = 0; i < keysAndValues.length; i += 2) {

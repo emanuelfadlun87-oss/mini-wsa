@@ -8,6 +8,11 @@ import java.time.Instant;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+/**
+ * The WHERE clause shared by all the queries.
+ *
+ * <p>The values are never part of the SQL text, only question marks are: that's what prevents SQL injection.
+ */
 class EventFilterTest {
 
     private static final Instant FROM = Instant.ofEpochMilli(1_000);
@@ -29,6 +34,7 @@ class EventFilterTest {
         assertThat(filter.args()).containsExactly(1_000L, "DENY");
     }
 
+    /** JDBC fills the question marks by position, so the order of the values must match. */
     @Test
     void everyValueIsAParameterInTheOrderOfTheClause() {
         EventFilter filter = EventFilter.of(14227L, FROM, TO, Category.INJECTION, Action.DENY);

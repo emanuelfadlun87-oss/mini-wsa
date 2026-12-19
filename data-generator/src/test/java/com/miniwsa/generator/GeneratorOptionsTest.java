@@ -12,6 +12,7 @@ import java.util.List;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
+/** Reading the command line: defaults, every option, and a clear message for each mistake. */
 class GeneratorOptionsTest {
 
     @Test
@@ -25,6 +26,7 @@ class GeneratorOptionsTest {
         assertThat(options.out()).isNull();
     }
 
+    /** Every option with a value that isn't the default. Spaces after the commas are fine. */
     @Test
     void readsEveryOption() {
         GeneratorOptions options = GeneratorOptions.parse("--count", "2500", "--span", "90s", "--configs", "1, 2,3",
@@ -77,6 +79,7 @@ class GeneratorOptionsTest {
                 .withMessage("--seed needs a value");
     }
 
+    /** Help wins over any other option. */
     @Test
     void recognisesAskingForHelp() {
         assertThat(GeneratorOptions.wantsHelp("--count", "5", "--help")).isTrue();

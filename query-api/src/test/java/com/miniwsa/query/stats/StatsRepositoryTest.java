@@ -38,17 +38,20 @@ class StatsRepositoryTest {
     private static JdbcTemplate jdbc;
     private static StatsRepository repository;
 
+    /** No Spring: the repository is created by hand, with a connection to the container. */
     @BeforeAll
     static void connect() {
         jdbc = ClickHouseTestSupport.jdbcTemplate(clickHouse);
         repository = new StatsRepository(jdbc);
     }
 
+    /** Every test starts with an empty table. */
     @BeforeEach
     void emptyTable() {
         ClickHouseTestSupport.resetTable(jdbc);
     }
 
+    /** Five events small enough to count by hand. Equal counts are ordered by name. */
     @Test
     void countsByCategoryActionAttackerAndPath() {
         insert("e1", 1, at(1), "203.0.113.1", "/login", "INJECTION", "DENY", 80);
@@ -92,6 +95,7 @@ class StatsRepositoryTest {
         assertThat(summary.topAttackers()).containsExactly(new AttackerStats("203.0.113.1", 2, 70.0));
     }
 
+    /** One event on each side of each edge, one millisecond apart: only the two in the middle count. */
     @Test
     void theRangeIncludesFromAndExcludesTo() {
         insert("before", 1, FROM.minusMillis(1), "203.0.113.1", "/", "BOT", "MONITOR", 10);
@@ -135,6 +139,7 @@ class StatsRepositoryTest {
                 .extracting(PathCount::path).startsWith("/p01", "/p02", "/p03").endsWith("/p10");
     }
 
+    /** (10 + 10 + 25) / 3 = 15. Rounding is for the response, so nothing is lost before it. */
     @Test
     void averagesAreNotRoundedHere() {
         insert("a", 1, at(1), "203.0.113.1", "/", "BOT", "MONITOR", 10);
@@ -159,6 +164,7 @@ class StatsRepositoryTest {
         assertThat(summary.topTargetedPaths()).isEmpty();
     }
 
+    /** A time inside the range, {@code minute} minutes after {@link #FROM}. */
     private static Instant at(int minute) {
         return FROM.plus(Duration.ofMinutes(minute));
     }

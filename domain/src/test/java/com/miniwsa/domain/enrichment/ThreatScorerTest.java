@@ -14,6 +14,7 @@ import java.time.Instant;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+/** The scoring table of the assignment: severity + action + sensitive path + repeat offender, at most 100. */
 class ThreatScorerTest {
 
     /** An event with the given severity, action and path; everything else fixed. */
@@ -41,12 +42,14 @@ class ThreatScorerTest {
         assertThat(ThreatScorer.score(event(severity, action, "/products"), false)).isEqualTo(expected);
     }
 
+    /** Any path that contains /admin or /login, so /administrator counts too (a decision written in the README). */
     @ParameterizedTest
     @ValueSource(strings = {"/admin", "/api/v1/login", "/admin/users", "/administrator", "/user/login?next=/"})
     void sensitivePathAdds15(String path) {
         assertThat(ThreatScorer.score(event(Severity.LOW, Action.MONITOR, path), false)).isEqualTo(10 + 15);
     }
 
+    /** The match is case-sensitive and needs the slash. */
     @ParameterizedTest
     @ValueSource(strings = {"/Admin", "/LOGIN", "/adm", "/log-in", "admin", "/products"})
     void otherPathsAddNothing(String path) {
@@ -59,6 +62,7 @@ class ThreatScorerTest {
                 .isEqualTo(10 + 15);
     }
 
+    /** The same event with and without the bonus. Who is a repeat offender is decided by the window, not here. */
     @Test
     void repeatOffenderAdds15() {
         var event = event(Severity.MEDIUM, Action.ALERT, "/products");
@@ -77,6 +81,7 @@ class ThreatScorerTest {
         assertThat(ThreatScorer.score(event(Severity.LOW, Action.MONITOR, "/"), false)).isEqualTo(10);
     }
 
+    /** With today's points a score can't pass 90, so the cap is tested on its own. */
     @ParameterizedTest
     @CsvSource({"90, 90", "100, 100", "101, 100", "130, 100"})
     void capsAt100(int raw, int expected) {

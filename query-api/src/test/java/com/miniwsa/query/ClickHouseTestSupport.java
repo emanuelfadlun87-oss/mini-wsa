@@ -22,6 +22,7 @@ public final class ClickHouseTestSupport {
     private ClickHouseTestSupport() {
     }
 
+    /** Runs the real init script from the repository, so the tests use the same table as production. */
     public static GenericContainer<?> container() {
         return new GenericContainer<>("clickhouse/clickhouse-server:26.8")
                 .withEnv("CLICKHOUSE_DB", "mini_wsa")
@@ -35,10 +36,12 @@ public final class ClickHouseTestSupport {
                 .waitingFor(Wait.forHttp("/ping").forPort(8123).forStatusCode(200));
     }
 
+    /** Docker gives the container a random free port on this machine, so the URL is only known once it runs. */
     public static String jdbcUrl(GenericContainer<?> clickHouse) {
         return "jdbc:clickhouse://%s:%d/mini_wsa".formatted(clickHouse.getHost(), clickHouse.getMappedPort(8123));
     }
 
+    /** For the repository tests, which run without Spring and its connection pool. */
     public static JdbcTemplate jdbcTemplate(GenericContainer<?> clickHouse) {
         return new JdbcTemplate(new DriverManagerDataSource(jdbcUrl(clickHouse), USER, PASSWORD));
     }

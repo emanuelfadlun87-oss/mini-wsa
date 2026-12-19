@@ -5,6 +5,9 @@ CREATE DATABASE IF NOT EXISTS mini_wsa;
 
 CREATE TABLE IF NOT EXISTS mini_wsa.security_events
 (
+    -- Types used below: DateTime64(3) is a time with milliseconds. Nullable is for the optional fields.
+    -- LowCardinality stores each distinct text once plus a small number per row: good for columns with few
+    -- different values.
     -- the event as ingested
     event_id      String,
     timestamp     DateTime64(3, 'UTC'),            -- when it happened at the edge
@@ -15,7 +18,7 @@ CREATE TABLE IF NOT EXISTS mini_wsa.security_events
     hostname      LowCardinality(String),
     path          String,
     method        LowCardinality(String),
-    status_code   Nullable(UInt16),
+    status_code   Nullable(UInt16),                -- the ingest API only accepts 100 to 599
     user_agent    Nullable(String),
     rule_id       LowCardinality(String),
     rule_name     LowCardinality(Nullable(String)),

@@ -1,8 +1,10 @@
+# Build output, and the files of IntelliJ and macOS
 target/
 *.iml
 .idea/
 .DS_Store
 *.log
+# Where the stream processor saves its progress when it runs outside Docker
 /checkpoints/
 
 # local notes (not part of the submission)

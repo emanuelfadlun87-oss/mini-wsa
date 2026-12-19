@@ -23,6 +23,10 @@ public record TimeSeriesResponse(Long configId, TimeRange timeRange, String inte
     public record Point(Instant timestamp, long count) {
     }
 
+    /**
+     * Builds the JSON body from the query and its result. It repeats the range and the interval, so the response can be
+     * read on its own.
+     */
     public static TimeSeriesResponse of(TimeSeriesQuery query, List<Bucket> buckets) {
         return new TimeSeriesResponse(
                 query.configId(),

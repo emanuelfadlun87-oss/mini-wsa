@@ -26,6 +26,7 @@ public final class Json {
         try {
             return MAPPER.writeValueAsString(events);
         } catch (JsonProcessingException e) {
+            // Can't happen with our own simple records; if it does, it's a bug, not something the user can fix.
             throw new IllegalStateException("could not write events as JSON", e);
         }
     }

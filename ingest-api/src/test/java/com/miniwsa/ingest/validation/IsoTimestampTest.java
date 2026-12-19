@@ -12,11 +12,16 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+/**
+ * The {@code @IsoTimestamp} annotation, on a small record made for the test. The rule itself is in
+ * {@code IsoTimestamps}, shared with the query API.
+ */
 class IsoTimestampTest {
 
     record Holder(@IsoTimestamp String timestamp) {
     }
 
+    // The real Jakarta Validation, built once for all the tests of this class.
     private static ValidatorFactory factory;
     private static Validator validator;
 
@@ -43,6 +48,7 @@ class IsoTimestampTest {
         assertThat(validator.validate(new Holder(value))).hasSize(1);
     }
 
+    /** {@code @NotBlank} reports a missing value, so this annotation must not add a second error. */
     @Test
     void leavesNullAndBlankToNotBlank() {
         assertThat(validator.validate(new Holder(null))).isEmpty();

@@ -14,6 +14,7 @@ import com.fasterxml.jackson.annotation.JsonInclude;
  *                {@code null} if it's about the whole event or request
  * @param message what is wrong, e.g. "must be one of CRITICAL, HIGH, MEDIUM, LOW"
  */
+// NON_NULL: a null field isn't written at all, instead of appearing as "index": null.
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record ValidationError(Integer index, String eventId, String field, String message) {
 

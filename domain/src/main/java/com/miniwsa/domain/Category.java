@@ -2,6 +2,8 @@ package com.miniwsa.domain;
 
 /**
  * The kind of attack a rule detects ({@code rule.category} in a DLR).
+ *
+ * <p>Each category has a readable attack type: see {@code AttackClassifier}.
  */
 public enum Category {
     /** SQL injection, command injection, etc. */

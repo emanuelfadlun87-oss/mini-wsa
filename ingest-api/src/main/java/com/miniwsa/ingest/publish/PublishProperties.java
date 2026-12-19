@@ -17,6 +17,7 @@ import java.time.Duration;
 @ConfigurationProperties("mini-wsa.kafka")
 public record PublishProperties(
         @DefaultValue("raw-events") String topic,
+        // In a consumer group, each partition is read by one consumer, so this also limits the parallelism.
         @DefaultValue("6") int partitions,
         @DefaultValue("1") int replicas,
         @DefaultValue("15s") Duration sendTimeout) {

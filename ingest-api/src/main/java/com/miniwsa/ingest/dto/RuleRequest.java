@@ -18,6 +18,7 @@ public record RuleRequest(
         @NotBlank(message = "is required") @Size(max = SHORT_TEXT, message = TOO_LONG) String id,
         @Size(max = SHORT_TEXT, message = TOO_LONG) String name,
         @Size(max = LONG_TEXT, message = TOO_LONG) String message,
+        // NotBlank reports a missing value and EnumValue an unknown one, so each mistake gives exactly one error.
         @NotBlank(message = "is required") @EnumValue(Severity.class) String severity,
         @NotBlank(message = "is required") @EnumValue(Category.class) String category) {
 }

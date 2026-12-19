@@ -56,6 +56,7 @@ class EnrichmentPipelineTest {
         spark.stop();
     }
 
+    /** Each test gets its own folder, checkpoint and output table, so nothing is left over from another one. */
     @BeforeEach
     void startQuery() throws Exception {
         input = Files.createDirectory(tempDir.resolve("input"));
@@ -74,6 +75,7 @@ class EnrichmentPipelineTest {
         query.stop();
     }
 
+    /** The window of an IP has to survive from one micro-batch to the next: 4 events, then 4 more. */
     @Test
     void scoresEachIpWithItsOwnWindowAcrossBatches() throws Exception {
         List<String> batch1 = new ArrayList<>();
@@ -97,6 +99,7 @@ class EnrichmentPipelineTest {
         assertThat(scores).containsEntry("b-0", 40).containsEntry("b-1", 40);   // another IP, its own window
     }
 
+    /** Spark remembers the event ids it has seen, so a retry is found in a later micro-batch too. */
     @Test
     void dropsDuplicatesInTheSameBatchAndInLaterBatches() throws Exception {
         String event = TestEvents.json("dup-1", "203.0.113.42", T0);
@@ -106,6 +109,7 @@ class EnrichmentPipelineTest {
         assertThat(eventIds()).containsExactlyInAnyOrder("dup-1", "other");
     }
 
+    /** The price of the watermark: what arrives too late is not stored at all. */
     @Test
     void dropsEventsOlderThanTheWatermark() throws Exception {
         // Batch 1 moves the watermark to T0 + 30 min − 10 min = T0 + 20 min.
@@ -124,6 +128,7 @@ class EnrichmentPipelineTest {
         query.processAllAvailable();
     }
 
+    /** Everything the query has written so far. */
     private List<Row> output() {
         return spark.table(table).collectAsList();
     }

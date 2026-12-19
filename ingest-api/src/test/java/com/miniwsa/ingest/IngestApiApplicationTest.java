@@ -13,6 +13,7 @@ import org.springframework.boot.test.context.SpringBootTest;
 @SpringBootTest(properties = "spring.kafka.admin.auto-create=false")
 class IngestApiApplicationTest {
 
+    // Empty on purpose: if Spring can't start the app, the test fails before it gets here.
     @Test
     void contextLoads() {
     }

@@ -32,6 +32,7 @@ class IngestClientTest {
         api.close();
     }
 
+    /** The last argument is how the client waits: here it only writes the time down, so the tests are fast. */
     private IngestClient client(URI url) {
         return new IngestClient(HttpClient.newHttpClient(), url, waits::add);
     }
@@ -60,6 +61,7 @@ class IngestClientTest {
         assertThat(client.retries()).isEqualTo(1);
     }
 
+    /** 1, 2, 4 seconds: an API in trouble gets more and more time. A Retry-After that isn't a number is ignored. */
     @Test
     void withoutRetryAfterWaitsLongerEachTime() throws Exception {
         api.answer(500, Map.of(), "");
@@ -89,6 +91,7 @@ class IngestClientTest {
                 Duration.ofSeconds(8));
     }
 
+    /** The same batch would be rejected again, so only temporary errors are worth a retry. */
     @Test
     void doesNotRetryARejectedBatchAndReportsTheApisAnswer() {
         api.answer(400, Map.of(), "{\"errors\":[{\"index\":0,\"field\":\"action\",\"message\":\"must be one of DENY, ALERT, MONITOR\"}]}");
@@ -102,6 +105,7 @@ class IngestClientTest {
         assertThat(waits).isEmpty();
     }
 
+    /** An hour becomes 30 seconds: the generator shouldn't look frozen. */
     @Test
     void aRetryAfterThatIsTooLongIsCappedAndANegativeOneIgnored() throws Exception {
         api.answer(503, Map.of("Retry-After", "3600"), "");

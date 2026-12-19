@@ -11,6 +11,7 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  */
 @ConfigurationProperties("mini-wsa.ingest")
 public record IngestProperties(
+        // Used when application.yml (or an environment variable) doesn't set the value.
         @DefaultValue("ALL_OR_NOTHING") BatchPolicy batchPolicy,
         @DefaultValue("1000") int maxBatchSize) {
 }

@@ -1,4 +1,5 @@
 # Only the sources and the Maven wrapper go into the image build; build output and local files stay out.
+# A smaller context also means a faster build: Docker reads all of it before it starts.
 **/target/
 .git/
 .idea/

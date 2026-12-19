@@ -45,6 +45,7 @@ class ScoringFunctionTest {
         spark.stop();
     }
 
+    /** HIGH + ALERT = 40, and 55 with the bonus. */
     @Test
     void seventhEventInTenMinutesIsTheFirstRepeatOffender() {
         TestGroupState<RepeatOffenderWindow> state = newState(0);
@@ -67,6 +68,7 @@ class ScoringFunctionTest {
         assertThat(scores(output)).containsExactly(40, 40, 40, 40, 40, 40, 55);
     }
 
+    /** Six events in one batch and the seventh in the next: it only gets the bonus if the state was kept. */
     @Test
     void stateCarriesTheWindowToTheNextBatch() {
         TestGroupState<RepeatOffenderWindow> state = newState(0);
@@ -83,6 +85,7 @@ class ScoringFunctionTest {
         assertThat(scores(output)).containsExactly(55);
     }
 
+    /** Without a timeout, Spark would keep a window for every IP it has ever seen. */
     @Test
     void setsTheTimeoutTenMinutesAfterTheNewestEvent() {
         TestGroupState<RepeatOffenderWindow> state = newState(0);
@@ -108,6 +111,7 @@ class ScoringFunctionTest {
                 T0.plus(Duration.ofMinutes(6)).toEpochMilli(), T0.plus(Duration.ofMinutes(16)).toEpochMilli());
     }
 
+    /** On a timeout Spark calls the function without events, only to clean up. */
     @Test
     void timedOutStateIsRemoved() {
         RepeatOffenderWindow window = RepeatOffenderWindow.of(List.of(T0.toEpochMilli()));
@@ -121,6 +125,7 @@ class ScoringFunctionTest {
         assertThat(state.isRemoved()).isTrue();
     }
 
+    /** The API doesn't let this through, but one bad message must never stop the whole stream. */
     @Test
     void skipsInvalidEventsAndScoresTheRest() {
         String unknownAction = TestEvents.json("evt-bad", IP, T0, "HIGH", "BLOCK", "/");
@@ -141,11 +146,13 @@ class ScoringFunctionTest {
         assertThat(row.<Integer>getAs("threat_score")).isEqualTo(75);   // 40 + 20 + 15
     }
 
+    /** An IP never seen before. The last argument says that the state hasn't timed out. */
     private static TestGroupState<RepeatOffenderWindow> newState(long watermarkMs) {
         return TestGroupState.create(
                 Optional.empty(), GroupStateTimeout.EventTimeTimeout(), 0L, Optional.<Object>of(watermarkMs), false);
     }
 
+    /** {@code count} events from one IP, {@code step} apart. */
     private static List<String> events(int count, Instant start, Duration step) {
         List<String> events = new ArrayList<>();
         for (int i = 0; i < count; i++) {

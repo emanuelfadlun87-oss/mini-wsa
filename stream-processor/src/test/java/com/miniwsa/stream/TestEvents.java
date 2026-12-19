@@ -10,11 +10,12 @@ public final class TestEvents {
     private TestEvents() {
     }
 
-    /** A message as the API publishes it. The score of this event is 40 (HIGH 30 + ALERT 10), +15 if a repeat offender. */
+    /** A message as the API publishes it. Its score is 40 (HIGH 30 + ALERT 10), +15 if a repeat offender. */
     public static String json(String eventId, String clientIp, Instant timestamp) {
         return json(eventId, clientIp, timestamp, "HIGH", "ALERT", "/search");
     }
 
+    /** The same message with the three fields that decide the score. */
     public static String json(String eventId, String clientIp, Instant timestamp, String severity, String action, String path) {
         return """
                 {"eventId":"%s","timestamp":"%s","configId":14227,"clientIp":"%s","hostname":"www.example.com",\
@@ -23,6 +24,7 @@ public final class TestEvents {
                 .formatted(eventId, timestamp, clientIp, path, severity, action, timestamp.plusSeconds(1));
     }
 
+    /** Spark inside the test's own JVM, with 2 threads. Few partitions and no web UI, so it starts and runs faster. */
     public static SparkSession localSpark() {
         return SparkSession.builder()
                 .master("local[2]")

@@ -18,13 +18,18 @@ import java.lang.annotation.Target;
  * so a missing value gets one error, not two.
  */
 @Documented
+// The class that does the check.
 @Constraint(validatedBy = IsoTimestampValidator.class)
+// Where it may be written. A record component is a field in a record's header.
 @Target({ElementType.FIELD, ElementType.PARAMETER, ElementType.RECORD_COMPONENT})
+// RUNTIME: kept in the compiled class, so the validator can find it while the app runs.
 @Retention(RetentionPolicy.RUNTIME)
 public @interface IsoTimestamp {
 
+    // The error text when the check fails.
     String message() default "must be an ISO-8601 timestamp with Z or an offset, e.g. 2026-05-20T14:32:10Z";
 
+    // groups and payload aren't used here, but Jakarta Validation requires every constraint to declare them.
     Class<?>[] groups() default {};
 
     Class<? extends Payload>[] payload() default {};

@@ -42,6 +42,7 @@ class SamplesIntegrationTest {
     @Container
     static final GenericContainer<?> clickHouse = ClickHouseTestSupport.container();
 
+    /** Points the app's datasource at the container (its port is only known once it has started). */
     @DynamicPropertySource
     static void clickHouseProperties(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", () -> ClickHouseTestSupport.jdbcUrl(clickHouse));
@@ -49,6 +50,7 @@ class SamplesIntegrationTest {
 
     private static final Instant T0 = Instant.parse("2026-05-20T14:00:00Z");
 
+    // An HTTP client that already knows the app's random port.
     @Autowired
     private TestRestTemplate http;
 
@@ -91,6 +93,7 @@ class SamplesIntegrationTest {
         assertThat(event.path("threatScore").asInt()).isEqualTo(75);
     }
 
+    /** Two events match. Each of the others is wrong in exactly one way, so every filter has to work. */
     @Test
     void appliesEveryFilterTogether() {
         insert("match-old", 14227, 1, "INJECTION", "DENY");
@@ -108,6 +111,7 @@ class SamplesIntegrationTest {
         assertThat(ids(body)).containsExactly("match-new", "match-old");
     }
 
+    /** Reads pages of 3 until the end: 3 + 3 + 1, nothing twice and nothing missing. */
     @Test
     void pagesThroughEveryEventOnceNewestFirst() {
         for (int i = 0; i < 7; i++) {
@@ -147,10 +151,12 @@ class SamplesIntegrationTest {
         assertThat(errors.path(1).path("field").asText()).isEqualTo("limit");
     }
 
+    /** Takes a ready URI, so what the test encoded (such as %2B) isn't encoded a second time. */
     private ResponseEntity<JsonNode> samples(String query) {
         return http.getForEntity(URI.create(http.getRootUri() + "/v1/events/samples?" + query), JsonNode.class);
     }
 
+    /** The event ids of a page, in order: enough to see which events came back. */
     private static List<String> ids(JsonNode body) {
         List<String> ids = new ArrayList<>();
         body.path("events").forEach(e -> ids.add(e.path("eventId").asText()));

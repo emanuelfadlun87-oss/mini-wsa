@@ -12,6 +12,7 @@ import java.util.List;
  */
 public record SamplesPage(long total, List<EnrichedEvent> events) {
 
+    /** Keeps its own copy of the list, so the page can't change after it's created. */
     public SamplesPage {
         events = List.copyOf(events);
     }

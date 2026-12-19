@@ -15,6 +15,10 @@ import java.time.Instant;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+/**
+ * The conversion from our Java record to a Spark row. A row holds values by position, so a wrong order would put them
+ * in the wrong columns.
+ */
 class EnrichedEventSchemaTest {
 
     private static final Instant TIMESTAMP = Instant.parse("2026-05-20T14:32:10Z");
@@ -55,6 +59,7 @@ class EnrichedEventSchemaTest {
         assertThat(value(row, "threat_score")).isEqualTo(90);
     }
 
+    /** geoLocation is one object in the event but two columns in the table. */
     @Test
     void missingGeoLocationGivesNullCountryAndCity() {
         SecurityEvent event = new SecurityEvent("evt-2", TIMESTAMP, 1L, null, "2001:db8::1", "h", "/", "GET",
@@ -68,6 +73,7 @@ class EnrichedEventSchemaTest {
         assertThat(value(row, "status_code")).isNull();
     }
 
+    /** Reads a value by the column's name, to check it against the schema's order. */
     private static Object value(Row row, String column) {
         return row.get(EnrichedEventSchema.SCHEMA.fieldIndex(column));
     }

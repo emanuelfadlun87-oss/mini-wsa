@@ -14,6 +14,7 @@ import java.time.Clock;
 @Configuration
 public class ClockConfig {
 
+    /** The real clock, in UTC like every time in the system. */
     @Bean
     public Clock clock() {
         return Clock.systemUTC();

@@ -19,6 +19,7 @@ class TimeSeriesQueryTest {
 
     @ParameterizedTest
     @CsvSource({
+    /** 14:07:59.999 is in the minute 14:07, the five minutes from 14:05 and the hour 14:00. Never rounded up. */
             "ONE_MINUTE,   2026-05-20T14:07:59.999Z, 2026-05-20T14:07:00Z",
             "FIVE_MINUTES, 2026-05-20T14:07:59.999Z, 2026-05-20T14:05:00Z",
             "ONE_HOUR,     2026-05-20T14:07:59.999Z, 2026-05-20T14:00:00Z",
@@ -29,6 +30,7 @@ class TimeSeriesQueryTest {
 
     @ParameterizedTest
     @CsvSource({
+    /** The count is calculated before the query (for the 400), so it must agree with what the query returns. */
             "2026-05-20T14:00:00Z, 2026-05-20T14:15:00Z,     3", // whole buckets: 14:15 itself is excluded
             "2026-05-20T14:00:00Z, 2026-05-20T14:15:00.001Z, 4",
             "2026-05-20T14:03:00Z, 2026-05-20T14:11:00Z,     3", // partial at both ends: 14:00, 14:05, 14:10
@@ -39,6 +41,7 @@ class TimeSeriesQueryTest {
                 .hasSize(expected);
     }
 
+    /** ClickHouse only returns buckets with events; the rest is filled in here. */
     @Test
     void bucketsWithoutEventsGetZero() {
         TimeSeriesQuery query = new TimeSeriesQuery(null, T0, T0.plusSeconds(180), Interval.ONE_MINUTE);
@@ -47,6 +50,7 @@ class TimeSeriesQueryTest {
                 new Bucket(T0, 0), new Bucket(T0.plusSeconds(60), 7), new Bucket(T0.plusSeconds(120), 0));
     }
 
+    /** One millisecond more starts bucket 1,501. A larger interval makes the same range fine again. */
     @Test
     void allowsAtMost1500Buckets() {
         Instant limit = T0.plus(Duration.ofMinutes(1_500));

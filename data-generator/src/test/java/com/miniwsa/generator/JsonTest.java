@@ -13,6 +13,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 /** The JSON is the contract with the ingest API: field names, ISO times, exact enum names, nesting. */
 class JsonTest {
 
+    /** The sample event from the assignment, compared as text: names, order and nesting. */
     @Test
     void writesTheAssignmentsEventShapeExactly() {
         GeneratedEvent event = new GeneratedEvent("evt-00132", Instant.parse("2026-05-20T14:32:10Z"), 14227,
@@ -31,6 +32,7 @@ class JsonTest {
                 "geoLocation":{"country":"CN","city":"Beijing"},"requestSize":1024,"responseSize":256}]""");
     }
 
+    /** A missing value isn't written as null. receivedAt is for the server to set. */
     @Test
     void leavesOutEmptyOptionalFieldsAndHasNoReceivedAt() {
         GeneratedEvent event = new GeneratedEvent("e", Instant.parse("2026-05-20T14:32:10.123Z"), 1, null, "2001:db8::1",

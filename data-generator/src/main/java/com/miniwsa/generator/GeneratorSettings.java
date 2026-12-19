@@ -20,6 +20,7 @@ public record GeneratorSettings(int count, Duration span, List<Long> configIds, 
     public static final List<Long> DEFAULT_CONFIG_IDS = List.of(14227L, 14228L, 20001L);
     public static final double DEFAULT_WAVE_SHARE = 0.4;
 
+    /** Runs whenever a GeneratorSettings is created, so one with values that make no sense can't exist. */
     public GeneratorSettings {
         if (count < 1) {
             throw new IllegalArgumentException("count must be at least 1");
@@ -30,12 +31,15 @@ public record GeneratorSettings(int count, Duration span, List<Long> configIds, 
         if (configIds == null || configIds.isEmpty() || configIds.stream().anyMatch(id -> id == null || id < 1)) {
             throw new IllegalArgumentException("configIds must be positive numbers, at least one");
         }
+        // Written as "not (in range)" so that NaN is refused too: every comparison with NaN is false.
         if (!(waveShare >= 0 && waveShare <= 1)) {
             throw new IllegalArgumentException("waveShare must be between 0 and 1");
         }
+        // Our own copy, so nobody can change the list afterwards.
         configIds = List.copyOf(configIds);
     }
 
+    /** What you get when you run the generator without options. */
     public static GeneratorSettings defaults() {
         return new GeneratorSettings(DEFAULT_COUNT, DEFAULT_SPAN, DEFAULT_CONFIG_IDS, DEFAULT_WAVE_SHARE);
     }

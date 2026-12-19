@@ -15,6 +15,7 @@ import java.time.Instant;
  * sets. Enums and an {@code Instant} make a bad value impossible to build; Jackson writes them as their exact names
  * and as ISO-8601 text. Empty optional fields are left out.
  */
+// Integer and Long (not int and long) for the optional numbers, because they can be null.
 @JsonInclude(JsonInclude.Include.NON_NULL)
 public record GeneratedEvent(String eventId, Instant timestamp, long configId, String policyId, String clientIp,
                              String hostname, String path, String method, Integer statusCode, String userAgent,

@@ -25,9 +25,11 @@ final class Catalog {
     record Target(String method, String path) {
     }
 
+    /** Where a request comes from. The city may be missing, as in real logs. */
     record Location(String country, String city) {
     }
 
+    // The requests that rules fire on. The login and admin ones also get the sensitive-path points when scored.
     private static final Target LOGIN = new Target("POST", "/api/v1/login");
     private static final Target ADMIN_LOGIN = new Target("POST", "/admin/login");
     private static final Target SEARCH = new Target("GET", "/search");
@@ -74,6 +76,7 @@ final class Catalog {
 
     static final List<String> HOSTNAMES = List.of("www.example.com", "api.example.com", "shop.example.net");
 
+    // Two kinds of user agents: normal browsers, and the tools that scanners and bots use.
     static final List<String> BROWSER_AGENTS = List.of(
             "Mozilla/5.0 (Windows NT 10.0; Win64; x64)",
             "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_5) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Safari/605.1.15",
@@ -88,6 +91,7 @@ final class Catalog {
             new Location("CN", "Beijing"), new Location("RU", "Moscow"), new Location("US", "Ashburn"),
             new Location("BR", "São Paulo"), new Location("DE", "Frankfurt"), new Location("IN", "Mumbai"),
             new Location("NL", "Amsterdam"), new Location("KR", "Seoul"), new Location("VN", "Hanoi"),
+            // The city isn't always known: this one checks that the pipeline copes with it.
             new Location("US", null));
 
     /*

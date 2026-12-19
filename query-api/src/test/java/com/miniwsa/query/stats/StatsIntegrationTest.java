@@ -48,6 +48,7 @@ class StatsIntegrationTest {
     private static final Instant FROM = Instant.parse("2026-05-20T14:00:00Z");
     private static final Instant TO = Instant.parse("2026-05-20T15:00:00Z");
 
+    // An HTTP client that already knows the app's random port.
     @Autowired
     private TestRestTemplate http;
 
@@ -59,6 +60,7 @@ class StatsIntegrationTest {
         ClickHouseTestSupport.resetTable(jdbc);
     }
 
+    /** The main test: every part of the response, with a duplicate and events that must not count. */
     @Test
     void summarizesOneConfigurationOverHttp() {
         // config 14227: 3 injections from one IP (one of them stored twice), 1 bot, 1 XSS
@@ -131,6 +133,7 @@ class StatsIntegrationTest {
         assertThat(body.path("timeRange").path("from").asText()).isEqualTo("2026-05-20T14:00:00Z");
     }
 
+    /** 12 different IPs: all of them count in the total, but only 10 are listed. */
     @Test
     void listsAtMostTenAttackersAndPaths() {
         for (int i = 1; i <= 12; i++) {
@@ -155,6 +158,7 @@ class StatsIntegrationTest {
         assertThat(body.path("topTargetedPaths").isEmpty()).isTrue();
     }
 
+    /** Both problems are in one response. */
     @Test
     void invalidParametersGet400() {
         ResponseEntity<JsonNode> response = summary("configId=-1&from=" + TO + "&to=" + FROM);
@@ -180,10 +184,12 @@ class StatsIntegrationTest {
         assertThat(absurd.getBody().path("errors").path(0).path("field").asText()).isEqualTo("from");
     }
 
+    /** Takes a ready URI, so what the test encoded (such as %2B) isn't encoded a second time. */
     private ResponseEntity<JsonNode> summary(String query) {
         return http.getForEntity(URI.create(http.getRootUri() + "/v1/stats/summary?" + query), JsonNode.class);
     }
 
+    /** The names of an object's fields in the order of the JSON, to check that the largest comes first. */
     private static List<String> fieldNames(JsonNode object) {
         List<String> names = new ArrayList<>();
         object.fieldNames().forEachRemaining(names::add);

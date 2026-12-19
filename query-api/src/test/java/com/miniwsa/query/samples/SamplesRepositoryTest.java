@@ -37,17 +37,20 @@ class SamplesRepositoryTest {
     private static JdbcTemplate jdbc;
     private static SamplesRepository repository;
 
+    /** No Spring: the repository is created by hand, with a connection to the container. */
     @BeforeAll
     static void connect() {
         jdbc = ClickHouseTestSupport.jdbcTemplate(clickHouse);
         repository = new SamplesRepository(jdbc);
     }
 
+    /** Every test starts with an empty table. */
     @BeforeEach
     void emptyTable() {
         ClickHouseTestSupport.resetTable(jdbc);
     }
 
+    /** Records compare by value, so one comparison checks all the columns. */
     @Test
     void readsEveryColumnBackIntoTheDomainRecord() {
         EnrichedEvent stored = new EnrichedEvent(new SecurityEvent("evt-00132", Instant.parse("2026-05-20T14:32:10.123Z"),
@@ -64,6 +67,7 @@ class SamplesRepositoryTest {
         assertThat(page.events()).containsExactly(stored);
     }
 
+    /** JDBC returns 0 for a number that is NULL: the repository must turn it back into null. */
     @Test
     void emptyOptionalFieldsComeBackAsNull() {
         EnrichedEvent stored = new EnrichedEvent(new SecurityEvent("minimal", T0, 1, null, "2001:db8::1", "h", "/",
@@ -74,6 +78,7 @@ class SamplesRepositoryTest {
         assertThat(repository.find(all()).events()).containsExactly(stored);
     }
 
+    /** Two events at the same time need a fixed order, or they could move between pages. */
     @Test
     void listsNewestFirstWithEventIdBreakingTies() {
         insert("old", 1, T0, "BOT", "MONITOR");
@@ -113,6 +118,7 @@ class SamplesRepositoryTest {
         assertThat(repository.find(query(3L, null, null, null, null)).total()).isZero();
     }
 
+    /** One event on each side of each edge, one millisecond apart. */
     @Test
     void theRangeIncludesFromAndExcludesToAndEachEndIsOptional() {
         Instant from = T0.plusSeconds(60);
@@ -148,6 +154,7 @@ class SamplesRepositoryTest {
         assertThat(seen.getLast()).isEqualTo("e00");
     }
 
+    /** Not an error: the client simply went past the last page. */
     @Test
     void anOffsetPastTheEndGivesAnEmptyPageButTheTotal() {
         insert("only", 1, T0, "BOT", "MONITOR");
@@ -158,6 +165,7 @@ class SamplesRepositoryTest {
         assertThat(page.events()).isEmpty();
     }
 
+    /** This is what FINAL is for: the table has three rows and the API shows two events. */
     @Test
     void anEventStoredTwiceIsListedAndCountedOnce() {
         insert("dup", 1, T0, "INJECTION", "DENY");
@@ -180,6 +188,7 @@ class SamplesRepositoryTest {
         assertThat(page.events()).isEmpty();
     }
 
+    /** No filters, and the largest page. */
     private static SamplesQuery all() {
         return query(null, null, null, null, null);
     }

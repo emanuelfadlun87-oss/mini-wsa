@@ -4,6 +4,7 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
+    <!-- The root pom: versions and plugin settings come from there. -->
     <parent>
         <groupId>com.miniwsa</groupId>
         <artifactId>mini-wsa</artifactId>
@@ -14,6 +15,7 @@
     <name>Mini WSA :: Domain</name>
     <description>Plain Java domain model and logic, with no Spring or Spark dependencies</description>
 
+    <!-- Only test libraries: the domain itself needs nothing but the JDK, so any module can use it. -->
     <dependencies>
         <dependency>
             <groupId>org.junit.jupiter</groupId>

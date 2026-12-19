@@ -58,6 +58,7 @@ class IngestKafkaIntegrationTest {
 
     private static final String TOPIC = "raw-events";
 
+    // An HTTP client that already knows the app's random port.
     @Autowired
     TestRestTemplate rest;
 
@@ -66,6 +67,7 @@ class IngestKafkaIntegrationTest {
 
     // --- the tests ---
 
+    /** The main test: send a batch over HTTP, then read it back from Kafka with a normal consumer. */
     @Test
     void publishesAcceptedEventsToKafkaKeyedByClientIp() throws Exception {
         String run = UUID.randomUUID().toString();
@@ -100,6 +102,7 @@ class IngestKafkaIntegrationTest {
         assertThat(fromA).extracting(r -> eventId(r)).containsExactlyElementsOf(idsA);
     }
 
+    /** The app creates the topic itself at startup: asks Kafka what it looks like. */
     @Test
     void createsTheTopicWithSixPartitions() throws Exception {
         try (AdminClient admin = AdminClient.create(
@@ -123,6 +126,7 @@ class IngestKafkaIntegrationTest {
         assertThat(messageCount()).isEqualTo(before);
     }
 
+    /** One event over the limit of 1,000. */
     @Test
     void tooLargeBatchIsRejectedWith413AndNothingIsPublished() {
         long before = messageCount();
@@ -156,6 +160,7 @@ class IngestKafkaIntegrationTest {
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
     }
 
+    /** A user agent of 2 MB: a clear 400 instead of the 503 that could never succeed. */
     @Test
     void anEventTooLargeForKafkaIsRejectedWith400() {
         String event = event("evt-huge", "203.0.113.42")
@@ -169,12 +174,14 @@ class IngestKafkaIntegrationTest {
 
     // --- helpers ---
 
+    /** A real HTTP request to the running app. */
     private ResponseEntity<String> post(String json) {
         HttpHeaders headers = new HttpHeaders();
         headers.setContentType(MediaType.APPLICATION_JSON);
         return rest.postForEntity("/v1/events/ingest", new HttpEntity<>(json, headers), String.class);
     }
 
+    /** Only the required fields, with a +02:00 timestamp, so the test also sees the conversion to UTC. */
     private static String event(String eventId, String clientIp) {
         return """
                 {
@@ -203,6 +210,7 @@ class IngestKafkaIntegrationTest {
         }
     }
 
+    /** No consumer group and no commits: each call reads what it wants, without affecting the other tests. */
     private static KafkaConsumer<String, String> consumer() {
         return new KafkaConsumer<>(Map.of(
                 ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, kafka.getBootstrapServers(),
@@ -224,6 +232,7 @@ class IngestKafkaIntegrationTest {
     private List<ConsumerRecord<String, String>> readMessages(String run, int expected) {
         try (KafkaConsumer<String, String> consumer = consumer()) {
             consumer.assign(partitions(consumer));
+            // assign and not subscribe: we read every partition ourselves, from the first message.
             consumer.seekToBeginning(consumer.assignment());
             List<ConsumerRecord<String, String>> found = new ArrayList<>();
             long deadline = System.nanoTime() + Duration.ofSeconds(10).toNanos();

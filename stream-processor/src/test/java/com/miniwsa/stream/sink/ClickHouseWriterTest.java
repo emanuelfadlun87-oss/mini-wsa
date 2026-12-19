@@ -59,6 +59,7 @@ class ClickHouseWriterTest {
         spark.stop();
     }
 
+    /** Every test starts with an empty table. */
     @BeforeEach
     void emptyTable() throws SQLException {
         execute("TRUNCATE TABLE security_events");
@@ -101,6 +102,7 @@ class ClickHouseWriterTest {
         }
     }
 
+    /** Missing must be stored as NULL, not as 0 or empty text, or it would look like a real value. */
     @Test
     void storesNullsForMissingOptionalFields() throws SQLException {
         SecurityEvent minimal = new SecurityEvent("evt-min", TIMESTAMP, 1L, null, "2001:db8::1", "h", "/", "GET",
@@ -133,6 +135,7 @@ class ClickHouseWriterTest {
         assertThat(queryLong("SELECT count() FROM security_events")).isZero();
     }
 
+    /** An event with every field filled. */
     private static Row fullEvent(String eventId) {
         SecurityEvent event = new SecurityEvent(eventId, TIMESTAMP, 14227L, "pol_web1", "203.0.113.42",
                 "www.example.com", "/login", "POST", 403, "Mozilla/5.0",
@@ -141,6 +144,7 @@ class ClickHouseWriterTest {
         return EnrichedEventSchema.toRow(EnrichedEvent.enrich(event, true));
     }
 
+    /** A micro-batch as Spark gives it to the writer. Two partitions, so two connections write at the same time. */
     private static Dataset<Row> batch(Row... rows) {
         return spark.createDataFrame(List.of(rows), EnrichedEventSchema.SCHEMA).repartition(2);
     }

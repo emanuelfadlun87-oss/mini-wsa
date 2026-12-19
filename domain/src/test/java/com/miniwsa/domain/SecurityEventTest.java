@@ -7,6 +7,7 @@ import java.time.Instant;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatNullPointerException;
 
+/** The event record: which fields it needs, which may be missing, and how two events compare. */
 class SecurityEventTest {
 
     private static final Instant TIMESTAMP = Instant.parse("2026-05-20T14:32:10Z");
@@ -15,6 +16,7 @@ class SecurityEventTest {
     private static final Rule RULE = new Rule(
             "950001", "SQL_INJECTION", "SQL Injection Attack Detected", Severity.CRITICAL, Category.INJECTION);
 
+    /** The sample event from the assignment. */
     @Test
     void createsEventWithAllFields() {
         var event = new SecurityEvent(
@@ -28,6 +30,7 @@ class SecurityEventTest {
         assertThat(event.receivedAt()).isEqualTo(RECEIVED_AT);
     }
 
+    /** Only the required fields are filled. An IPv6 address is as good as an IPv4 one. */
     @Test
     void optionalFieldsMayBeNull() {
         var event = new SecurityEvent(
@@ -41,6 +44,7 @@ class SecurityEventTest {
         assertThat(event.requestSize()).isNull();
     }
 
+    /** The record checks itself, so an event without its required fields can't exist anywhere in the code. */
     @Test
     void rejectsMissingEventId() {
         assertThatNullPointerException()
@@ -66,6 +70,7 @@ class SecurityEventTest {
                 .withMessage("rule.severity is required");
     }
 
+    /** Records compare by value. The tests rely on it when they compare whole events. */
     @Test
     void eventsWithSameValuesAreEqual() {
         var a = new SecurityEvent(

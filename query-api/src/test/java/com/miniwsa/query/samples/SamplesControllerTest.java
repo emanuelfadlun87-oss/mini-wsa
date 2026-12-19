@@ -42,6 +42,7 @@ class SamplesControllerTest {
     @Autowired
     MockMvc mvc;
 
+    // A fake that Mockito makes: each test decides what it returns.
     @MockitoBean
     SamplesRepository repository;
 
@@ -53,11 +54,13 @@ class SamplesControllerTest {
             Action.DENY, new GeoLocation("CN", "Beijing"), 1024L, 256L, Instant.parse("2026-05-20T14:32:11.204Z")),
             "SQL/Command Injection", 75);
 
+    /** An event with only the required fields. */
     private static final EnrichedEvent MINIMAL = new EnrichedEvent(new SecurityEvent("evt-minimal",
             Instant.parse("2026-05-20T14:30:00Z"), 1, null, "2001:db8::1", "h", "/", "GET", null, null,
             new Rule("1", null, null, Severity.LOW, Category.BOT), Action.MONITOR, null, null, null,
             Instant.parse("2026-05-20T14:30:01Z")), "Bot Activity", 10);
 
+    /** Every field, one by one: this is the contract with the clients. */
     @Test
     void returnsAPageOfEventsInTheIngestShapePlusEnrichment() throws Exception {
         when(repository.find(any())).thenReturn(new SamplesPage(57, List.of(FULL)));
@@ -92,6 +95,7 @@ class SamplesControllerTest {
                 .andExpect(jsonPath("$.events[0].threatScore").value(75));
     }
 
+    /** Missing values aren't written as null, they aren't there at all. */
     @Test
     void leavesOutOptionalFieldsThatAreEmpty() throws Exception {
         when(repository.find(any())).thenReturn(new SamplesPage(1, List.of(MINIMAL)));
@@ -109,6 +113,7 @@ class SamplesControllerTest {
                 .andExpect(jsonPath("$.events[0].threatScore").value(10));
     }
 
+    /** Also checks the defaults: limit 20, offset 0. */
     @Test
     void withoutParametersAsksForTheFirstPageOfEverything() throws Exception {
         when(repository.find(any())).thenReturn(new SamplesPage(0, List.of()));
@@ -121,6 +126,7 @@ class SamplesControllerTest {
         verify(repository).find(new SamplesQuery(null, null, null, null, null, 20, 0));
     }
 
+    /** The from parameter has a +02:00 offset: the repository must get it in UTC. */
     @Test
     void passesEveryFilterToTheRepository() throws Exception {
         when(repository.find(any())).thenReturn(new SamplesPage(0, List.of()));
@@ -173,6 +179,7 @@ class SamplesControllerTest {
                 .andExpect(jsonPath("$.errors[0].message").value("must be after from"));
     }
 
+    /** The largest and smallest allowed values pass, and one more doesn't. */
     @Test
     void acceptsTheLimitsAtTheirBounds() throws Exception {
         when(repository.find(any())).thenReturn(new SamplesPage(0, List.of()));

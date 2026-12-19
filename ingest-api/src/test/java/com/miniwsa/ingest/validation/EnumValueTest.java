@@ -14,11 +14,13 @@ import jakarta.validation.ValidatorFactory;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+/** The {@code @EnumValue} annotation, on a small record made for the test. */
 class EnumValueTest {
 
     record Holder(@EnumValue(Action.class) String action) {
     }
 
+    // The real Jakarta Validation, built once for all the tests of this class.
     private static ValidatorFactory factory;
     private static Validator validator;
 
@@ -47,6 +49,7 @@ class EnumValueTest {
                 .containsExactly("must be one of DENY, ALERT, MONITOR");
     }
 
+    /** {@code @NotBlank} reports a missing value, so this annotation must not add a second error. */
     @Test
     void leavesNullAndBlankToNotBlank() {
         assertThat(validator.validate(new Holder(null))).isEmpty();

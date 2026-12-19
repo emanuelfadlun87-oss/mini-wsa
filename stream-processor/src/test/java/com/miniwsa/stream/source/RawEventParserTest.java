@@ -33,6 +33,7 @@ class RawEventParserTest {
              "requestSize":1024,"responseSize":256,"receivedAt":"2026-05-20T14:32:11.123456789Z"}
             """;
 
+    /** Spark inside the test's own JVM, with one thread. In UTC, like the real job. */
     @BeforeAll
     static void startSpark() {
         spark = SparkSession.builder()
@@ -47,6 +48,7 @@ class RawEventParserTest {
         spark.stop();
     }
 
+    /** The contract with the ingest API, field by field: the two modules share no class for it. */
     @Test
     void parsesEveryFieldOfAnEvent() {
         List<Row> rows = parse(FULL_EVENT);
@@ -106,6 +108,7 @@ class RawEventParserTest {
         assertThat(event.<Row>getAs("rule").<String>getAs("name")).isNull();
     }
 
+    /** Not JSON, JSON of something else, and nothing at all: only the real event stays, and the stream goes on. */
     @Test
     void dropsMessagesThatAreNotEvents() {
         List<Row> rows = parse("not json", "{\"hello\":\"world\"}", "", FULL_EVENT);

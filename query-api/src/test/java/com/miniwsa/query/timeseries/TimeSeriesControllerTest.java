@@ -38,9 +38,11 @@ class TimeSeriesControllerTest {
     @Autowired
     MockMvc mvc;
 
+    // A fake that Mockito makes: each test decides what it returns.
     @MockitoBean
     TimeSeriesRepository repository;
 
+    /** Strict comparison (the last {@code true}): an extra or missing field fails the test. */
     @Test
     void returnsOnePointPerBucketEmptyOnesIncluded() throws Exception {
         when(repository.countPerBucket(any())).thenReturn(List.of(
@@ -65,6 +67,7 @@ class TimeSeriesControllerTest {
                 new TimeSeriesQuery(14227L, FROM, FROM.plusSeconds(600), Interval.FIVE_MINUTES));
     }
 
+    /** configId is null in the response, not missing. The mock returns an empty list when it isn't told otherwise. */
     @Test
     void withoutConfigIdCoversAllConfigurations() throws Exception {
         mvc.perform(get(URL).param("from", "2026-05-20T14:00:00Z").param("to", "2026-05-20T15:00:00Z")
@@ -84,6 +87,7 @@ class TimeSeriesControllerTest {
                 .andExpect(jsonPath("$.errors[*].message", contains("is required", "is required", "is required")));
     }
 
+    /** Three mistakes, three errors, and ClickHouse isn't asked. */
     @Test
     void reportsEveryBadParameterAtOnce() throws Exception {
         mvc.perform(get(URL).param("configId", "0").param("from", "2026-05-20T15:00:00Z")
@@ -96,6 +100,7 @@ class TimeSeriesControllerTest {
         verify(repository, never()).countPerBucket(any());
     }
 
+    /** A year in minutes is over 500,000 points, so the client is told what to change. */
     @Test
     void rejectsARangeWithTooManyBucketsForTheInterval() throws Exception {
         mvc.perform(get(URL).param("from", "2026-01-01T00:00:00Z").param("to", "2027-01-01T00:00:00Z")

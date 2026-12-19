@@ -21,6 +21,7 @@ class QueryApiWithoutClickHouseTest {
     @Autowired
     private TestRestTemplate http;
 
+    /** The app starts even when ClickHouse is down, and recovers by itself when ClickHouse is back. */
     @Test
     void startsAndAnswers503() {
         ResponseEntity<JsonNode> response = http.getForEntity(

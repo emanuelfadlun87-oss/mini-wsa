@@ -22,12 +22,14 @@ spring:
         delivery.timeout.ms: 10000
 
 server:
+  # The query API uses 8081, so both can run on one machine.
   port: 8080
 
 management:
   endpoints:
     web:
       exposure:
+        # Only these two are open over HTTP: /actuator/health (used by docker compose) and /actuator/info.
         include: health,info
 
 mini-wsa:
@@ -35,11 +37,14 @@ mini-wsa:
     # ALL_OR_NOTHING: one invalid event rejects the whole batch (400).
     # PARTIAL: valid events are accepted (201) and the invalid ones are reported.
     batch-policy: ALL_OR_NOTHING
+    # More events than this in one request get 413.
     max-batch-size: 1000
 
   kafka:
     topic: raw-events
+    # Used when the app creates the topic at startup. Events are spread over the partitions by clientIp.
     partitions: 6
+    # Copies of each partition. 1 because docker compose runs one Kafka; production would use 3.
     replicas: 1
     # How long the API waits for Kafka to acknowledge a batch before answering 503.
     # Longer than delivery.timeout.ms, so Kafka normally reports its own error first.

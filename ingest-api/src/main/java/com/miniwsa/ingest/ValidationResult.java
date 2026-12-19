@@ -12,6 +12,7 @@ import java.util.List;
  */
 public record ValidationResult(List<SecurityEvent> validEvents, List<ValidationError> errors) {
 
+    /** True if at least one event of the batch is invalid. */
     public boolean hasErrors() {
         return !errors.isEmpty();
     }

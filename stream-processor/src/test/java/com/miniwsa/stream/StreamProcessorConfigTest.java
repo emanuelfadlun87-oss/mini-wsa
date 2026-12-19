@@ -7,6 +7,9 @@ import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+/**
+ * Settings from environment variables. The variables come in as a map, so a test doesn't have to change the real ones.
+ */
 class StreamProcessorConfigTest {
 
     @Test
@@ -19,6 +22,7 @@ class StreamProcessorConfigTest {
                 "jdbc:clickhouse://localhost:8123/mini_wsa", "mini_wsa", "mini_wsa"));
     }
 
+    /** Every variable, with a value that isn't the default. PT5S is ISO-8601 for 5 seconds. */
     @Test
     void environmentVariablesOverrideTheDefaults() {
         StreamProcessorConfig config = StreamProcessorConfig.fromEnvironment(Map.ofEntries(
@@ -40,6 +44,7 @@ class StreamProcessorConfigTest {
                 "jdbc:clickhouse://clickhouse:8123/mini_wsa", "writer", "s3cret"));
     }
 
+    /** The configuration is logged at startup, so the password must not be in its text. */
     @Test
     void toStringHidesThePassword() {
         StreamProcessorConfig config = StreamProcessorConfig.fromEnvironment(Map.of("CLICKHOUSE_PASSWORD", "s3cret"));

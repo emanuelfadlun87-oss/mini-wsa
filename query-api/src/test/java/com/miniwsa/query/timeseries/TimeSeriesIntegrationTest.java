@@ -33,6 +33,7 @@ class TimeSeriesIntegrationTest {
     @Container
     static final GenericContainer<?> clickHouse = ClickHouseTestSupport.container();
 
+    /** Points the app's datasource at the container (its port is only known once it has started). */
     @DynamicPropertySource
     static void clickHouseProperties(DynamicPropertyRegistry registry) {
         registry.add("spring.datasource.url", () -> ClickHouseTestSupport.jdbcUrl(clickHouse));
@@ -40,6 +41,7 @@ class TimeSeriesIntegrationTest {
 
     private static final Instant T0 = Instant.parse("2026-05-20T14:00:00Z");
 
+    // An HTTP client that already knows the app's random port.
     @Autowired
     private TestRestTemplate http;
 
@@ -54,6 +56,7 @@ class TimeSeriesIntegrationTest {
         ClickHouseTestSupport.resetTable(jdbc);
     }
 
+    /** Compares the whole JSON. The quiet five minutes in the middle are there with a count of 0. */
     @Test
     void returnsTheWholeSeriesForOneConfiguration() throws Exception {
         insert("a", 14227, 60);
@@ -98,6 +101,7 @@ class TimeSeriesIntegrationTest {
         assertThat(buckets.path(1).path("count").asLong()).isZero();
     }
 
+    /** Two endpoints, one truth: the points of the chart add up to the total of the summary. */
     @Test
     void addsUpToTheSummaryOfTheSameRange() {
         for (int i = 0; i < 30; i++) {
@@ -126,6 +130,7 @@ class TimeSeriesIntegrationTest {
         assertThat(errors.path(1).path("message").asText()).isEqualTo("must be one of 1m, 5m, 1h");
     }
 
+    /** Takes a ready URI, so what the test encoded (such as %2B) isn't encoded a second time. */
     private ResponseEntity<JsonNode> get(String pathAndQuery) {
         return http.getForEntity(URI.create(http.getRootUri() + pathAndQuery), JsonNode.class);
     }

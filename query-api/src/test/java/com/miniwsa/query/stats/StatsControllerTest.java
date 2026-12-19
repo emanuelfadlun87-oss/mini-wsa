@@ -50,9 +50,11 @@ class StatsControllerTest {
     @Autowired
     MockMvc mvc;
 
+    // A fake that Mockito makes: each test decides what it returns.
     @MockitoBean
     StatsRepository repository;
 
+    /** The example response from the assignment, including averages rounded to one decimal. */
     @Test
     void returnsTheSummaryInTheAssignmentsShape() throws Exception {
         when(repository.summarize(any())).thenReturn(new StatsSummary(1523,
@@ -82,6 +84,7 @@ class StatsControllerTest {
         verify(repository).summarize(new StatsQuery(14227L, Instant.parse(FROM), Instant.parse(TO)));
     }
 
+    /** The largest category comes first in the JSON too. A normal HashMap would lose that order. */
     @Test
     void keepsTheRepositorysOrderInTheJsonObjects() throws Exception {
         when(repository.summarize(any())).thenReturn(new StatsSummary(3,
@@ -98,6 +101,7 @@ class StatsControllerTest {
                 .containsSubsequence("\"MONITOR\"", "\"DENY\"");
     }
 
+    /** configId is null in the response, not missing, so it's clear that it covers all of them. */
     @Test
     void withoutConfigIdAggregatesAllConfigurations() throws Exception {
         when(repository.summarize(any())).thenReturn(new StatsSummary(0, List.of(), List.of(), List.of(), List.of()));
@@ -123,6 +127,7 @@ class StatsControllerTest {
                 .andExpect(jsonPath("$.timeRange.from").value(FROM));
     }
 
+    /** A parameter has no position in a batch, so there's no index. */
     @Test
     void reportsEveryMissingParameter() throws Exception {
         mvc.perform(get("/v1/stats/summary"))
@@ -135,6 +140,7 @@ class StatsControllerTest {
         verify(repository, never()).summarize(any());
     }
 
+    /** Not a number, a time without a zone, and not a time. */
     @Test
     void rejectsMalformedValues() throws Exception {
         mvc.perform(get("/v1/stats/summary").param("configId", "abc")
@@ -174,6 +180,7 @@ class StatsControllerTest {
                 .andExpect(jsonPath("$.errors[0].message").value("data is unavailable right now, please retry"));
     }
 
+    /** The connection can also break in the middle of a query. */
     @Test
     void answers503ForOtherResourceFailures() throws Exception {
         when(repository.summarize(any())).thenThrow(new DataAccessResourceFailureException("connection reset"));
@@ -182,6 +189,7 @@ class StatsControllerTest {
                 .andExpect(status().isServiceUnavailable());
     }
 
+    /** 503 means "try again later". That would be wrong for a bug of ours, which fails every time. */
     @Test
     void aBugInTheSqlIsNotDisguisedAs503() {
         when(repository.summarize(any())).thenThrow(

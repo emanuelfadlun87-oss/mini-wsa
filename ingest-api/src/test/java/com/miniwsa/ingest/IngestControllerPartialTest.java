@@ -36,6 +36,10 @@ class IngestControllerPartialTest {
     @MockitoBean
     EventPublisher publisher;
 
+    /**
+     * "deny" in the second event is invalid: the two others are accepted and published, and the response says why one
+     * wasn't.
+     */
     @Test
     @SuppressWarnings("unchecked")
     void acceptsValidEventsAndReportsInvalidOnes() throws Exception {
@@ -48,11 +52,13 @@ class IngestControllerPartialTest {
                 .andExpect(jsonPath("$.errors[0].index").value(1))
                 .andExpect(jsonPath("$.errors[0].field").value("action"));
 
+        // The captor keeps what the service passed to the mock, so we can look at it.
         ArgumentCaptor<List<SecurityEvent>> captor = ArgumentCaptor.forClass(List.class);
         verify(publisher).publish(captor.capture());
         assertThat(captor.getValue()).extracting(SecurityEvent::eventId).containsExactly("evt-1", "evt-3");
     }
 
+    /** A 201 that accepted nothing would be misleading, so this is a 400. */
     @Test
     void rejectsBatchWhenNoEventIsValid() throws Exception {
         mvc.perform(post("/v1/events/ingest").contentType(MediaType.APPLICATION_JSON)

@@ -20,15 +20,19 @@ import java.util.List;
 public record StatsSummary(long totalEvents, List<CategoryStats> byCategory, List<ActionCount> byAction,
                            List<AttackerStats> topAttackers, List<PathCount> topTargetedPaths) {
 
+    /** One attack category: its number of events and their average threat score. */
     public record CategoryStats(Category category, long count, double avgThreatScore) {
     }
 
+    /** How many events ended with this action. */
     public record ActionCount(Action action, long count) {
     }
 
+    /** One attacker: its number of events and their average threat score. */
     public record AttackerStats(String clientIp, long count, double avgThreatScore) {
     }
 
+    /** How many events hit this path. */
     public record PathCount(String path, long count) {
     }
 }

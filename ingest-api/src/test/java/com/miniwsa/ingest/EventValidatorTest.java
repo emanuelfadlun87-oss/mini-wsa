@@ -24,10 +24,17 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+/**
+ * All the validation rules of an event, without HTTP: the validator is called directly.
+ *
+ * <p>Uses the real Jakarta Validation, so the annotations on the request records are tested too, and a fixed clock, so
+ * "5 minutes in the future" is always the same moment.
+ */
 class EventValidatorTest {
 
     private static final Instant NOW = Instant.parse("2026-05-20T14:40:00Z");
 
+    // Building the factory is slow, so it's made once for all the tests of this class.
     private static ValidatorFactory factory;
     private static EventValidator eventValidator;
 
@@ -51,6 +58,7 @@ class EventValidatorTest {
                 "DENY", new GeoLocationRequest("CN", "Beijing"), 1024L, 256L);
     }
 
+    /** Copies of an event with one field changed: records can't be modified, so each helper builds a new one. */
     private static SecurityEventRequest withAction(SecurityEventRequest e, String action) {
         return new SecurityEventRequest(e.eventId(), e.timestamp(), e.configId(), e.policyId(), e.clientIp(),
                 e.hostname(), e.path(), e.method(), e.statusCode(), e.userAgent(), e.rule(), action,
@@ -78,6 +86,7 @@ class EventValidatorTest {
                 new GeoLocationRequest(text, text), e.requestSize(), e.responseSize());
     }
 
+    /** Strings become an Instant and enums, and receivedAt is the server's time, not the client's. */
     @Test
     void convertsValidEventToDomainWithReceivedAt() {
         ValidationResult result = eventValidator.validate(List.of(validEvent()));
@@ -113,6 +122,7 @@ class EventValidatorTest {
                 .isEqualTo(Instant.parse("2026-05-20T14:32:10Z"));
     }
 
+    /** All the errors come back at once, so the client can fix them in one go. */
     @Test
     void reportsEveryMissingRequiredField() {
         var empty = new SecurityEventRequest(
@@ -128,6 +138,7 @@ class EventValidatorTest {
         assertThat(result.errors()).allSatisfy(e -> assertThat(e.message()).isEqualTo("is required"));
     }
 
+    /** The field name is the path in the JSON (rule.severity), so the client finds it at once. */
     @Test
     void reportsNestedRuleFieldsWithTheirPath() {
         var e = validEvent();
@@ -187,6 +198,7 @@ class EventValidatorTest {
                 .containsExactly("timestamp");
     }
 
+    /** Clocks of different machines are never exactly equal, so a small difference is allowed. */
     @Test
     void acceptsTimestampUpToFiveMinutesInTheFuture() {
         var event = withTimestamp(validEvent(), NOW.plus(EventValidator.MAX_CLOCK_SKEW).toString());
@@ -203,6 +215,7 @@ class EventValidatorTest {
                         "must not be more than 5 minutes in the future"));
     }
 
+    /** The second of three events is bad: its position (counted from 0) is in the error, and the others stay valid. */
     @Test
     void reportsErrorsWithTheirIndexInABatch() {
         var batch = List.of(validEvent(), withAction(validEvent(), "BLOCK"), validEvent());
@@ -218,6 +231,7 @@ class EventValidatorTest {
                 });
     }
 
+    /** The JSON [ {...}, null ] is valid JSON, so it has to be handled. Arrays.asList because List.of refuses null. */
     @Test
     void reportsNullElementInABatch() {
         ValidationResult result = eventValidator.validate(Arrays.asList(validEvent(), null));
@@ -225,6 +239,7 @@ class EventValidatorTest {
         assertThat(result.errors()).containsExactly(new ValidationError(1, null, null, "event must not be null"));
     }
 
+    /** The clock is read once per request. */
     @Test
     void givesTheWholeBatchTheSameReceivedAt() {
         ValidationResult result = eventValidator.validate(List.of(validEvent(), validEvent()));

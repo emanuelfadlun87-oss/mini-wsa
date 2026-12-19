@@ -14,10 +14,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 
+/** Reading and checking query parameters, the same way for every endpoint of this API. */
 class QueryParametersTest {
 
+    // JUnit creates this class again for each test, so every test starts without errors.
     private final QueryParameters params = new QueryParameters();
 
+    /** Spaces around the value are ignored, and the timestamp is converted to UTC. */
     @Test
     void readsValidValues() {
         assertThat(params.configId(" 14227 ")).isEqualTo(14227L);
@@ -26,6 +29,7 @@ class QueryParametersTest {
         assertThatCode(params::throwIfInvalid).doesNotThrowAnyException();
     }
 
+    /** null means the client didn't send it, which is fine for an optional parameter. */
     @Test
     void missingOptionalValuesAreNull() {
         assertThat(params.configId(null)).isNull();
@@ -34,6 +38,7 @@ class QueryParametersTest {
         assertThatCode(params::throwIfInvalid).doesNotThrowAnyException();
     }
 
+    /** The last value is a number, but too large for a long. */
     @ParameterizedTest
     @ValueSource(strings = {"abc", "0", "-3", "1.5", "99999999999999999999"})
     void rejectsAConfigIdThatIsNotAPositiveLong(String value) {
@@ -42,6 +47,7 @@ class QueryParametersTest {
         assertThat(errors()).containsExactly(ValidationError.ofParameter("configId", "must be a positive number"));
     }
 
+    /** Errors are collected and thrown together, so the client can fix them in one go. */
     @Test
     void reportsEveryProblemAtOnce() {
         params.configId("abc");
@@ -54,6 +60,7 @@ class QueryParametersTest {
                 ValidationError.ofParameter("to", QueryParameters.TIMESTAMP_MESSAGE));
     }
 
+    /** The range [t, t) contains nothing, so it must be a mistake. */
     @Test
     void toMustBeAfterFrom() {
         Instant t = Instant.parse("2026-05-20T14:00:00Z");
@@ -63,6 +70,7 @@ class QueryParametersTest {
         assertThat(errors()).containsExactly(ValidationError.ofParameter("to", "must be after from"));
     }
 
+    /** The missing end was already reported, or it's optional. */
     @Test
     void aRangeWithAMissingEndIsNotChecked() {
         params.checkRange(null, Instant.parse("2026-05-20T14:00:00Z"));
@@ -85,6 +93,7 @@ class QueryParametersTest {
                 ValidationError.ofParameter("action", "must be one of DENY, ALERT, MONITOR"));
     }
 
+    /** Both ends of the range are allowed. 20 is the default here. */
     @Test
     void readsANumberInRangeOrTheDefault() {
         assertThat(params.integer("limit", "50", 20, 1, 100)).isEqualTo(50);
@@ -102,6 +111,7 @@ class QueryParametersTest {
         assertThat(errors()).containsExactly(ValidationError.ofParameter("limit", "must be a whole number from 1 to 100"));
     }
 
+    /** The name in the API is 5m; the Java name FIVE_MINUTES is ours and isn't accepted. */
     @Test
     void readsAnEnumByItsApiNameAndCanRequireIt() {
         assertThat(params.oneOf("interval", "5m", Interval.class, Interval::label, true))
@@ -114,6 +124,7 @@ class QueryParametersTest {
                 ValidationError.ofParameter("interval", "is required"));
     }
 
+    /** The errors inside the exception, which the exception handler turns into the 400 body. */
     private List<ValidationError> errors() {
         return catchThrowableOfType(InvalidQueryException.class, params::throwIfInvalid).errors();
     }

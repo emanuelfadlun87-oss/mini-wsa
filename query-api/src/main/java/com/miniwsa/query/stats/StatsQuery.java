@@ -15,6 +15,10 @@ import java.util.Objects;
  */
 public record StatsQuery(Long configId, Instant from, Instant to) {
 
+    /**
+     * A last check in the code. Clients never see these messages: {@link StatsService} checks the parameters first and
+     * answers 400.
+     */
     public StatsQuery {
         Objects.requireNonNull(from, "from is required");
         Objects.requireNonNull(to, "to is required");

@@ -13,10 +13,17 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+/**
+ * The repeat-offender rule for one IP: more than 5 events in the 10 minutes before this one.
+ *
+ * <p>Plain Java, without Spark: every edge of the window is tested here in milliseconds. {@code ScoringFunctionTest}
+ * checks that Spark calls it correctly.
+ */
 class RepeatOffenderWindowTest {
 
     private static final Instant T0 = Instant.parse("2026-05-20T14:00:00Z");
 
+    /** Times relative to {@link #T0}, so a test reads as "minute 3" instead of a full timestamp. */
     private static Instant at(Duration offset) {
         return T0.plus(offset);
     }
@@ -34,6 +41,9 @@ class RepeatOffenderWindowTest {
         return results;
     }
 
+    /**
+     * The main rule. An event doesn't count itself, so the 6th has only 5 before it and the 7th is the first with 6.
+     */
     @Test
     void seventhEventInTheWindowIsTheFirstRepeatOffender() {
         var results = feed(new RepeatOffenderWindow(),
@@ -43,6 +53,7 @@ class RepeatOffenderWindowTest {
         assertThat(results).containsExactly(false, false, false, false, false, false, true, true);
     }
 
+    /** The edge of the window is included. */
     @Test
     void anEventExactlyTenMinutesOlderStillCounts() {
         var window = new RepeatOffenderWindow();
@@ -64,6 +75,7 @@ class RepeatOffenderWindowTest {
         assertThat(window.isRepeatOffender(justAfter)).isFalse();
     }
 
+    /** A burst can share one millisecond: the events already recorded count, whatever their order. */
     @Test
     void eventsWithTheSameTimestampCountForEachOther() {
         var results = feed(new RepeatOffenderWindow(),
@@ -93,6 +105,7 @@ class RepeatOffenderWindowTest {
         assertThat(window.countInWindow(minutes(10))).isEqualTo(7);
     }
 
+    /** Eviction keeps the state small: timestamps too old to matter are removed, the one exactly at the limit stays. */
     @Test
     void evictBeforeDropsOnlyOlderTimestamps() {
         var window = new RepeatOffenderWindow();
@@ -103,6 +116,7 @@ class RepeatOffenderWindowTest {
         assertThat(window.epochMillis()).containsExactly(minutes(10).toEpochMilli(), minutes(15).toEpochMilli());
     }
 
+    /** Spark then removes the state of this IP completely. */
     @Test
     void evictingEverythingLeavesAnEmptyWindow() {
         var window = new RepeatOffenderWindow();
@@ -113,6 +127,7 @@ class RepeatOffenderWindowTest {
         assertThat(window.isEmpty()).isTrue();
     }
 
+    /** The window needs sorted timestamps to count fast, so it sorts what it's given. */
     @Test
     void canBeRebuiltFromSavedTimestampsInAnyOrder() {
         List<Long> saved = List.of(minutes(3), minutes(0), minutes(2), minutes(5), minutes(1), minutes(4))
@@ -124,6 +139,7 @@ class RepeatOffenderWindowTest {
         assertThat(window.isRepeatOffender(minutes(6))).isTrue();
     }
 
+    /** Spark saves the window as bytes between micro-batches and in the checkpoint. Writes it and reads it back. */
     @Test
     void survivesJavaSerialization() throws Exception {
         var window = new RepeatOffenderWindow();

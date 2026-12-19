@@ -7,7 +7,8 @@ import java.util.List;
 /**
  * Sends accepted events downstream for processing.
  *
- * <p>An interface so the ingest logic doesn't depend on Kafka, and tests can replace it with a mock.
+ * <p>The real one is {@link KafkaEventPublisher}. An interface so the ingest logic doesn't depend on Kafka,
+ * and tests can replace it with a mock.
  */
 public interface EventPublisher {
 

@@ -18,8 +18,10 @@ import java.util.List;
 public record IngestResponse(
         int accepted,
         List<AcceptedEvent> events,
+        // NON_EMPTY: without errors, the JSON has no "errors" field at all.
         @JsonInclude(JsonInclude.Include.NON_EMPTY) List<ValidationError> errors) {
 
+    /** One accepted event: its id, and when the server received it. */
     public record AcceptedEvent(String eventId, Instant receivedAt) {
     }
 }

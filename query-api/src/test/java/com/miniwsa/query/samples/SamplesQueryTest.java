@@ -9,6 +9,10 @@ import java.time.Instant;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
+/**
+ * The limits that {@link SamplesQuery} checks itself. Clients get a 400 before this; it protects against our own
+ * mistakes.
+ */
 class SamplesQueryTest {
 
     private static final Instant T = Instant.parse("2026-05-20T14:00:00Z");
@@ -31,6 +35,7 @@ class SamplesQueryTest {
         assertThatIllegalArgumentException().isThrownBy(() -> new SamplesQuery(null, null, null, null, null, 20, offset));
     }
 
+    /** An empty range is a mistake, an open one isn't. */
     @Test
     void fromMustBeBeforeToWhenBothAreGiven() {
         assertThatIllegalArgumentException().isThrownBy(() -> new SamplesQuery(null, T, T, null, null, 20, 0));

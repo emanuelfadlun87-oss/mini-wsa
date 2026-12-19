@@ -11,6 +11,7 @@ public class IsoTimestampValidator implements ConstraintValidator<IsoTimestamp, 
 
     @Override
     public boolean isValid(String value, ConstraintValidatorContext context) {
+        // Missing values are left to NotBlank, so they get one error and not two.
         return value == null || value.isBlank() || IsoTimestamps.parse(value).isPresent();
     }
 }

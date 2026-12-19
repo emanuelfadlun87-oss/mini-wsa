@@ -18,11 +18,13 @@ import java.util.stream.Collectors;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
+/** The generated events: valid, in order, varied, and the same again for the same seed. */
 class EventGeneratorTest {
 
     private static final Instant NOW = Instant.parse("2026-05-20T14:32:10.123Z");
     private static final Clock CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
 
+    /** A fixed seed and a fixed clock: the same "random" events in every run, so the test can't fail by chance. */
     private static List<GeneratedEvent> generate(long seed, int count) {
         return new EventGenerator(new Random(seed), CLOCK)
                 .generate(new GeneratorSettings(count, Duration.ofMinutes(10), List.of(14227L, 20001L), 0.4));
@@ -37,6 +39,7 @@ class EventGeneratorTest {
                 .allMatch(id -> id.startsWith("evt-"));
     }
 
+    /** The order matters to the stream processor, and the API refuses events from the future. */
     @Test
     void timestampsAreInOrderInsideTheSpanAndNeverInTheFuture() {
         List<GeneratedEvent> events = generate(2, 2_000);
@@ -55,6 +58,7 @@ class EventGeneratorTest {
         assertThat(generate(43, 200)).isNotEqualTo(generate(42, 200));
     }
 
+    /** The fields that the ingest API requires. */
     @Test
     void everyRequiredFieldIsFilledAndConfigIdsComeFromTheSettings() {
         for (GeneratedEvent e : generate(3, 2_000)) {
@@ -72,6 +76,7 @@ class EventGeneratorTest {
         }
     }
 
+    /** Ranges reserved for documentation and tests, so no real person's address ever shows up as an attacker. */
     @Test
     void clientIpsAreValidAddressesFromReservedRanges() throws Exception {
         List<String> ips = generate(4, 2_000).stream().map(GeneratedEvent::clientIp).toList();
@@ -97,6 +102,7 @@ class EventGeneratorTest {
         assertThat(events).anyMatch(e -> e.path().contains("/login")).anyMatch(e -> e.path().contains("/admin"));
     }
 
+    /** The weights are 50, 30 and 20, so with 5,000 events the order is clear. */
     @Test
     void denyIsTheMostCommonActionAndMonitorTheLeast() {
         var counts = generate(6, 5_000).stream()
@@ -106,6 +112,7 @@ class EventGeneratorTest {
         assertThat(counts.get(Action.ALERT)).isGreaterThan(counts.get(Action.MONITOR));
     }
 
+    /** 403 for a blocked request and 429 for a rate limit. 200 when it was let through. */
     @Test
     void theStatusCodeFollowsTheAction() {
         assertThat(EventGenerator.statusCode(Category.INJECTION, Action.DENY)).isEqualTo(403);
@@ -123,6 +130,7 @@ class EventGeneratorTest {
         assertThat(events).anyMatch(e -> e.policyId() == null);
     }
 
+    /** No events, no time, no configuration, a bad configuration id, and three impossible wave shares. */
     @Test
     void rejectsSettingsThatMakeNoSense() {
         assertThatIllegalArgumentException().isThrownBy(() -> new GeneratorSettings(0, Duration.ofMinutes(1), List.of(1L), 0.4));

@@ -46,6 +46,7 @@ class KafkaEventPublisherTest {
 
     private KafkaEventPublisher publisher;
 
+    /** A new publisher for each test, so no test sees what another one did. */
     @BeforeEach
     void setUp() {
         publisher = new KafkaEventPublisher(kafkaTemplate, objectMapper, PROPERTIES);
@@ -58,6 +59,10 @@ class KafkaEventPublisherTest {
                 null, null, null, Instant.parse("2026-05-20T14:32:11Z"));
     }
 
+    /**
+     * What send() returns when Kafka has stored the message. The publisher only checks that it succeeded, so null is
+     * enough.
+     */
     private static CompletableFuture<SendResult<String, String>> acknowledged() {
         return CompletableFuture.completedFuture(null);
     }
@@ -80,6 +85,7 @@ class KafkaEventPublisherTest {
         assertThat(json.get("rule").get("severity").asText()).isEqualTo("CRITICAL");
     }
 
+    /** The first event is stored and the second isn't: the whole call fails, and the client sends both again. */
     @Test
     void failsIfAnySendFails() {
         when(kafkaTemplate.send(anyString(), anyString(), anyString()))
@@ -92,6 +98,7 @@ class KafkaEventPublisherTest {
                 .hasRootCauseMessage("broker said no");
     }
 
+    /** A future that never completes: the publisher gives up after its 200 ms timeout. */
     @Test
     void failsIfKafkaDoesNotAnswerInTime() {
         when(kafkaTemplate.send(anyString(), anyString(), anyString())).thenReturn(new CompletableFuture<>());
@@ -101,6 +108,7 @@ class KafkaEventPublisherTest {
                 .hasMessageContaining("did not acknowledge");
     }
 
+    /** send() itself can fail too, e.g. when there's no connection at all. */
     @Test
     void failsIfSendCannotReachKafka() {
         when(kafkaTemplate.send(anyString(), anyString(), anyString()))

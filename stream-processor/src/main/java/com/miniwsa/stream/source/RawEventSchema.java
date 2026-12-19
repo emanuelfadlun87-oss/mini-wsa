@@ -13,6 +13,7 @@ import org.apache.spark.sql.types.StructType;
  */
 public final class RawEventSchema {
 
+    // The nested objects of the JSON: "rule" and "geoLocation".
     private static final StructType RULE = new StructType()
             .add("id", DataTypes.StringType)
             .add("name", DataTypes.StringType)
@@ -26,6 +27,7 @@ public final class RawEventSchema {
 
     public static final StructType SCHEMA = new StructType()
             .add("eventId", DataTypes.StringType)
+            // Spark converts the ISO-8601 text to a real timestamp, which the watermark needs.
             .add("timestamp", DataTypes.TimestampType)
             .add("configId", DataTypes.LongType)
             .add("policyId", DataTypes.StringType)

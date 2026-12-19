@@ -22,6 +22,7 @@ public final class ClickHouseTestSupport {
     private ClickHouseTestSupport() {
     }
 
+    /** Runs the real init script from the repository, so the tests use the same table as production. */
     public static GenericContainer<?> container() {
         return new GenericContainer<>("clickhouse/clickhouse-server:26.8")
                 .withEnv("CLICKHOUSE_DB", "mini_wsa")
@@ -35,6 +36,7 @@ public final class ClickHouseTestSupport {
                 .waitingFor(Wait.forHttp("/ping").forPort(8123).forStatusCode(200));
     }
 
+    /** Docker gives the container a random free port on this machine, so the URL is only known once it runs. */
     public static String jdbcUrl(GenericContainer<?> clickHouse) {
         return "jdbc:clickhouse://%s:%d/mini_wsa".formatted(clickHouse.getHost(), clickHouse.getMappedPort(8123));
     }
@@ -43,12 +45,14 @@ public final class ClickHouseTestSupport {
         return DriverManager.getConnection(jdbcUrl(clickHouse), USER, PASSWORD);
     }
 
+    /** Runs one statement that returns nothing, such as TRUNCATE. */
     public static void execute(GenericContainer<?> clickHouse, String sql) throws SQLException {
         try (Connection connection = connect(clickHouse); Statement statement = connection.createStatement()) {
             statement.execute(sql);
         }
     }
 
+    /** Runs a query that returns one number, such as a count. */
     public static long queryLong(GenericContainer<?> clickHouse, String sql) throws SQLException {
         try (Connection connection = connect(clickHouse); Statement statement = connection.createStatement();
              ResultSet result = statement.executeQuery(sql)) {

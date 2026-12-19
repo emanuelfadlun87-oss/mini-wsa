@@ -41,6 +41,7 @@ class IngestControllerTest {
 
     static final Instant NOW = Instant.parse("2026-05-20T14:40:00Z");
 
+    /** Replaces the real clock, so receivedAt is always {@link #NOW} and can be compared exactly. */
     @TestConfiguration
     static class FixedClock {
         @Bean
@@ -52,6 +53,7 @@ class IngestControllerTest {
     @Autowired
     MockMvc mvc;
 
+    // A fake that Mockito makes: it publishes nothing, and remembers how it was called.
     @MockitoBean
     EventPublisher publisher;
 
@@ -88,10 +90,12 @@ class IngestControllerTest {
         return "[" + String.join(",", events) + "]";
     }
 
+    /** Sends the request through Spring's MVC code, without a network or a server. */
     ResultActions postIngest(String body) throws Exception {
         return mvc.perform(post("/v1/events/ingest").contentType(MediaType.APPLICATION_JSON).content(body));
     }
 
+    /** What the service gave to the (mocked) publisher. */
     @SuppressWarnings("unchecked")
     List<SecurityEvent> published() {
         ArgumentCaptor<List<SecurityEvent>> captor = ArgumentCaptor.forClass(List.class);
@@ -99,6 +103,7 @@ class IngestControllerTest {
         return captor.getValue();
     }
 
+    /** One JSON object, without the array around it. */
     @Test
     void acceptsSingleEvent() throws Exception {
         postIngest(event("evt-1", "DENY"))
@@ -121,6 +126,7 @@ class IngestControllerTest {
         assertThat(published()).extracting(SecurityEvent::eventId).containsExactly("evt-1", "evt-2");
     }
 
+    /** The default policy, ALL_OR_NOTHING: the valid event isn't published either. */
     @Test
     void rejectsWholeBatchIfOneEventIsInvalid() throws Exception {
         postIngest(array(event("evt-1", "DENY"), event("evt-2", "deny")))
@@ -134,6 +140,7 @@ class IngestControllerTest {
         verify(publisher, never()).publish(any());
     }
 
+    /** An error about the whole request has no index. */
     @Test
     void rejectsEmptyArray() throws Exception {
         postIngest("[]")
@@ -158,6 +165,7 @@ class IngestControllerTest {
         verify(publisher, never()).publish(any());
     }
 
+    /** The JSON parser fails here, before our validation runs, but the client gets an error of the same shape. */
     @Test
     void reportsWrongTypeWithIndexAndField() throws Exception {
         String badConfigId = event("evt-2", "DENY").replace("\"configId\": 14227", "\"configId\": \"abc\"");
@@ -177,12 +185,14 @@ class IngestControllerTest {
                         .value("request body must be a JSON event or an array of events"));
     }
 
+    /** 415: Spring answers this one itself. */
     @Test
     void rejectsNonJsonContentType() throws Exception {
         mvc.perform(post("/v1/events/ingest").contentType(MediaType.TEXT_PLAIN).content(event("evt-1", "DENY")))
                 .andExpect(status().isUnsupportedMediaType());
     }
 
+    /** 503 and not 500: the request was fine, so the client should send it again later. */
     @Test
     void returns503WithRetryAfterWhenKafkaIsUnavailable() throws Exception {
         doThrow(new EventPublishException("could not send events to Kafka", null)).when(publisher).publish(any());

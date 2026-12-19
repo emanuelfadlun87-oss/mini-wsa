@@ -8,8 +8,10 @@ import static com.miniwsa.domain.enrichment.ThreatScorerTest.event;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 
+/** The event plus the two values we add to it: attack type and threat score. */
 class EnrichedEventTest {
 
+    /** 40 (CRITICAL) + 20 (DENY) + 15 (/login) + 15 (repeat offender) = 90. */
     @Test
     void enrichAddsAttackTypeAndScoreAndKeepsTheEvent() {
         var event = event(Severity.CRITICAL, Action.DENY, "/api/v1/login");
@@ -21,6 +23,7 @@ class EnrichedEventTest {
         assertThat(enriched.threatScore()).isEqualTo(90);
     }
 
+    /** The score is always from 0 to 100, and the record refuses anything else. */
     @Test
     void rejectsScoreOutOfRange() {
         var event = event(Severity.LOW, Action.MONITOR, "/");

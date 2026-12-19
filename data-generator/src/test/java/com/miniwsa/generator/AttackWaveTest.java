@@ -25,6 +25,7 @@ class AttackWaveTest {
     private static final Instant NOW = Instant.parse("2026-05-20T14:32:10Z");
     private static final Clock CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
 
+    /** A fixed seed and a fixed clock: the same "random" events in every run, so the test can't fail by chance. */
     private static List<GeneratedEvent> generate(long seed, int count, double waveShare) {
         return new EventGenerator(new Random(seed), CLOCK)
                 .generate(new GeneratorSettings(count, Duration.ofMinutes(10), List.of(14227L, 14228L, 20001L), waveShare));
@@ -34,6 +35,7 @@ class AttackWaveTest {
         return Catalog.ATTACKER_PREFIXES.stream().anyMatch(ip::startsWith);
     }
 
+    /** The events of each wave, by attacker IP: every wave has an IP of its own. */
     private static Map<String, List<GeneratedEvent>> waves(List<GeneratedEvent> events) {
         return events.stream().filter(e -> isAttacker(e.clientIp()))
                 .collect(Collectors.groupingBy(GeneratedEvent::clientIp));
@@ -47,6 +49,7 @@ class AttackWaveTest {
         assertThat(events.stream().filter(e -> isAttacker(e.clientIp())).count()).isEqualTo(4_000);
     }
 
+    /** One attacker does one thing, as a real script would. */
     @Test
     void aWaveIsOneSourceHittingOneTargetWithOneRule() {
         Map<String, List<GeneratedEvent>> waves = waves(generate(2, 10_000, 0.4));
@@ -105,6 +108,7 @@ class AttackWaveTest {
         assertThat((double) backgroundBonus / backgroundEvents).isLessThan(0.01);
     }
 
+    /** What the summary endpoint will show: the attackers are at the top, not the noise. */
     @Test
     void waveSourcesLeadTheTopAttackers() {
         List<GeneratedEvent> events = generate(5, 10_000, 0.4);
@@ -122,6 +126,7 @@ class AttackWaveTest {
         assertThat(generate(7, 2_000, 1)).allMatch(e -> isAttacker(e.clientIp()));
     }
 
+    /** 10 seconds is less than a wave normally takes, so the waves must be shortened to fit. */
     @Test
     void aSpanShorterThanAWaveStillKeepsEveryEventInside() {
         List<GeneratedEvent> events = new EventGenerator(new Random(8), CLOCK)

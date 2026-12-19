@@ -20,6 +20,7 @@
         <maven.compiler.release>21</maven.compiler.release>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
         <spark.version>4.3.0</spark.version>
+        <!-- Spark jars are built for one Scala version, which is part of their name: spark-sql_2.13. -->
         <scala.binary.version>2.13</scala.binary.version>
         <junit-jupiter.version>5.12.2</junit-jupiter.version>
         <assertj.version>3.27.4</assertj.version>
@@ -53,6 +54,7 @@
         <dependencies>
             <dependency>
                 <groupId>org.junit</groupId>
+                <!-- One version for all the JUnit jars -->
                 <artifactId>junit-bom</artifactId>
                 <version>${junit-jupiter.version}</version>
                 <type>pom</type>
@@ -62,17 +64,17 @@
     </dependencyManagement>
 
     <dependencies>
-        <!--
-            Compile scope, not "provided": the job runs as a standalone Java program with Spark in local mode
-            (local[*]) inside its own container, so Spark is packaged into the jar. On a real cluster these would
-            be "provided", because spark-submit puts Spark on the classpath.
-        -->
-        <!-- The scoring rules (ThreatScorer, RepeatOffenderWindow, ...): plain Java, shared with the API -->
+        <!-- The scoring rules (ThreatScorer, RepeatOffenderWindow, ...): plain Java, the same module the APIs use -->
         <dependency>
             <groupId>com.miniwsa</groupId>
             <artifactId>domain</artifactId>
             <version>${project.version}</version>
         </dependency>
+        <!--
+            Compile scope, not "provided": the job runs as a standalone Java program with Spark in local mode
+            (local[*]) inside its own container, so Spark is packaged into the jar. On a real cluster these would
+            be "provided", because spark-submit puts Spark on the classpath.
+        -->
         <dependency>
             <groupId>org.apache.spark</groupId>
             <artifactId>spark-sql_${scala.binary.version}</artifactId>
@@ -80,6 +82,7 @@
         </dependency>
         <dependency>
             <groupId>org.apache.spark</groupId>
+            <!-- The "kafka" source. 0-10 is the oldest Kafka version it works with, not ours. -->
             <artifactId>spark-sql-kafka-0-10_${scala.binary.version}</artifactId>
             <version>${spark.version}</version>
         </dependency>
@@ -138,6 +141,7 @@
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.5.4</version>
                 <configuration>
+                    <!-- Options for the JVM that runs the tests -->
                     <argLine>${spark.add-opens}</argLine>
                 </configuration>
             </plugin>

@@ -18,9 +18,11 @@ import java.util.Map;
  */
 final class FakeIngestApi implements AutoCloseable {
 
+    /** An answer to give. */
     record Response(int status, Map<String, String> headers, String body) {
     }
 
+    /** A request that came in, kept so a test can check it. */
     record Request(String method, String path, String contentType, String body) {
     }
 
@@ -28,11 +30,13 @@ final class FakeIngestApi implements AutoCloseable {
     private final Deque<Response> responses = new ArrayDeque<>();
     private final List<Request> requests = new ArrayList<>();
 
+    /** Port 0 means any free port, so it never clashes with a running API. */
     FakeIngestApi() throws IOException {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/", exchange -> {
             String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
             Response response;
+            // The server handles requests on its own thread while the test reads the lists on another.
             synchronized (this) {
                 requests.add(new Request(exchange.getRequestMethod(), exchange.getRequestURI().getPath(),
                         exchange.getRequestHeaders().getFirst("Content-Type"), body));
@@ -47,14 +51,17 @@ final class FakeIngestApi implements AutoCloseable {
         server.start();
     }
 
+    /** Where the client under test has to send its requests. */
     URI url() {
         return URI.create("http://127.0.0.1:" + server.getAddress().getPort());
     }
 
+    /** Queues an answer for the next request that has none yet. */
     synchronized void answer(int status, Map<String, String> headers, String body) {
         responses.add(new Response(status, headers, body));
     }
 
+    /** All the requests so far, in order. */
     synchronized List<Request> requests() {
         return List.copyOf(requests);
     }

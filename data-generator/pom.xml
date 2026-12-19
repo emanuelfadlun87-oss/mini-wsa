@@ -4,6 +4,7 @@
          xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
     <modelVersion>4.0.0</modelVersion>
 
+    <!-- The root pom: versions and plugin settings come from there. -->
     <parent>
         <groupId>com.miniwsa</groupId>
         <artifactId>mini-wsa</artifactId>
@@ -27,6 +28,7 @@
         </dependency>
         <dependency>
             <groupId>com.fasterxml.jackson.datatype</groupId>
+            <!-- Teaches Jackson to write java.time types such as Instant -->
             <artifactId>jackson-datatype-jsr310</artifactId>
         </dependency>
 
@@ -61,14 +63,18 @@
                                  files), and Maven would merge them into these position by position -->
                             <transformers combine.self="override">
                                 <transformer implementation="org.apache.maven.plugins.shade.resource.ManifestResourceTransformer">
+                                    <!-- The class that java -jar starts -->
                                     <mainClass>com.miniwsa.generator.DataGeneratorApp</mainClass>
                                 </transformer>
+                                <!-- Merges the META-INF/services files of the libraries instead of keeping only one
+                                     of them -->
                                 <transformer implementation="org.apache.maven.plugins.shade.resource.ServicesResourceTransformer"/>
                             </transformers>
                             <filters combine.self="override">
                                 <filter>
                                     <artifact>*:*</artifact>
                                     <excludes>
+                                        <!-- Signatures of the original jars would be invalid in the merged jar -->
                                         <exclude>META-INF/*.SF</exclude>
                                         <exclude>META-INF/*.DSA</exclude>
                                         <exclude>META-INF/*.RSA</exclude>

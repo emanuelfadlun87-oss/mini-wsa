@@ -11,11 +11,13 @@ import org.junit.jupiter.params.provider.ValueSource;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+/** The {@code @IpAddress} annotation, on a small record made for the test. */
 class IpAddressTest {
 
     record Holder(@IpAddress String ip) {
     }
 
+    // The real Jakarta Validation, built once for all the tests of this class.
     private static ValidatorFactory factory;
     private static Validator validator;
 
@@ -40,6 +42,7 @@ class IpAddressTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
+    /** Hostnames are refused without looking them up: a validator must never make a network call. */
             "١.٢.٣.٤",   // digits, but not the ones an IP address is written with
             "256.1.1.1", "1.2.3", "1.2.3.4.5", "01.2.3.4", "1.2.3.-4", "1..3.4",
             "2001:db8::1::2", "12345::1", "localhost", "www.example.com", "fe80::1%eth0"})
@@ -49,6 +52,7 @@ class IpAddressTest {
                 .satisfies(v -> assertThat(v.getMessage()).isEqualTo("must be a valid IPv4 or IPv6 address"));
     }
 
+    /** {@code @NotBlank} reports a missing value, so this annotation must not add a second error. */
     @Test
     void leavesNullAndBlankToNotBlank() {
         assertThat(validator.validate(new Holder(null))).isEmpty();

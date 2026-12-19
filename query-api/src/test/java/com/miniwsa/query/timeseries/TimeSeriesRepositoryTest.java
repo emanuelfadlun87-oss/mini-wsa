@@ -30,12 +30,14 @@ class TimeSeriesRepositoryTest {
     private static JdbcTemplate jdbc;
     private static TimeSeriesRepository repository;
 
+    /** No Spring: the repository is created by hand, with a connection to the container. */
     @BeforeAll
     static void connect() {
         jdbc = ClickHouseTestSupport.jdbcTemplate(clickHouse);
         repository = new TimeSeriesRepository(jdbc);
     }
 
+    /** Every test starts with an empty table. */
     @BeforeEach
     void emptyTable() {
         ClickHouseTestSupport.resetTable(jdbc);
@@ -55,6 +57,7 @@ class TimeSeriesRepositoryTest {
                         new Bucket(T0.plusSeconds(600), 1));
     }
 
+    /** The range starts and ends in the middle of a bucket: 14:02 to 14:07. */
     @Test
     void partialBucketsCountOnlyEventsInsideTheRange() {
         Instant from = T0.plusSeconds(120);
@@ -79,6 +82,7 @@ class TimeSeriesRepositoryTest {
                 .containsExactly(new Bucket(T0, 2));
     }
 
+    /** This is what FINAL is for: two rows in the table, one event in the chart. */
     @Test
     void anEventStoredTwiceCountsOnce() {
         insert("dup", 1, T0);
