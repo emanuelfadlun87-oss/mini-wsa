@@ -585,7 +585,7 @@ curl -s 'http://localhost:8081/v1/events/samples?action=deny&limit=500'
 
 **How it works**
 
-- Two queries on ClickHouse, both with `FINAL` so a retried event is listed and counted once: `count()` for
+- Two queries on ClickHouse, both with `FINAL` so an event written twice is listed and counted once: `count()` for
   `total`, then the page with `ORDER BY timestamp DESC, event_id DESC LIMIT … OFFSET …`. When nothing matches,
   the page query is skipped.
 - The `WHERE` clause holds only the filters that were given. With a `configId`, ClickHouse reads only that
