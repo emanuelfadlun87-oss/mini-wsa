@@ -7,6 +7,7 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
@@ -55,15 +56,21 @@ public final class QueryParameters {
      * error lists the allowed values, e.g. "must be one of DENY, ALERT, MONITOR".
      */
     public <E extends Enum<E>> E enumValue(String name, String value, Class<E> type) {
+        return oneOf(name, value, type, Enum::name, false);
+    }
+
+    /** As {@link #enumValue}, for an enum whose values have their own name in the API, such as {@code 5m}. */
+    public <E extends Enum<E>> E oneOf(String name, String value, Class<E> type, Function<E, String> label,
+                                       boolean required) {
         if (isMissing(value)) {
-            return null;
+            return required ? error(name, "is required") : null;
         }
         for (E constant : type.getEnumConstants()) {
-            if (constant.name().equals(value.strip())) {
+            if (label.apply(constant).equals(value.strip())) {
                 return constant;
             }
         }
-        String allowed = Arrays.stream(type.getEnumConstants()).map(Enum::name).collect(Collectors.joining(", "));
+        String allowed = Arrays.stream(type.getEnumConstants()).map(label).collect(Collectors.joining(", "));
         return error(name, "must be one of " + allowed);
     }
 
@@ -91,6 +98,13 @@ public final class QueryParameters {
     public void checkRange(Instant from, Instant to) {
         if (from != null && to != null && !from.isBefore(to)) {
             error("to", "must be after from");
+        }
+    }
+
+    /** A rule of one endpoint's own: reports {@code message} on the parameter when {@code valid} is false. */
+    public void check(boolean valid, String name, String message) {
+        if (!valid) {
+            error(name, message);
         }
     }
 

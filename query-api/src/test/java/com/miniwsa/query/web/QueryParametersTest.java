@@ -2,6 +2,7 @@ package com.miniwsa.query.web;
 
 import com.miniwsa.common.error.ValidationError;
 import com.miniwsa.domain.Action;
+import com.miniwsa.query.timeseries.Interval;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -99,6 +100,18 @@ class QueryParametersTest {
         params.integer("limit", value, 20, 1, 100);
 
         assertThat(errors()).containsExactly(ValidationError.ofParameter("limit", "must be a whole number from 1 to 100"));
+    }
+
+    @Test
+    void readsAnEnumByItsApiNameAndCanRequireIt() {
+        assertThat(params.oneOf("interval", "5m", Interval.class, Interval::label, true))
+                .isEqualTo(Interval.FIVE_MINUTES);
+        params.oneOf("interval", "FIVE_MINUTES", Interval.class, Interval::label, true);
+        params.oneOf("interval", null, Interval.class, Interval::label, true);
+
+        assertThat(errors()).containsExactly(
+                ValidationError.ofParameter("interval", "must be one of 1m, 5m, 1h"),
+                ValidationError.ofParameter("interval", "is required"));
     }
 
     private List<ValidationError> errors() {

@@ -853,6 +853,7 @@ ClickHouse with [Testcontainers](https://testcontainers.com/), using the same im
 | `SamplesIntegrationTest` | **The whole query API** on a real port, reading a real ClickHouse: a stored event with every field over HTTP, all five filters together, paging through every event once newest first (a duplicate listed once), a `+02:00` offset, a 400 |
 | `TimeSeriesQueryTest` | The bucket arithmetic without a database: rounding down on the UTC clock, how many buckets a range touches, empty buckets filled with 0, at most 1,500 buckets |
 | `TimeSeriesRepositoryTest` | The time-series SQL against a real ClickHouse: counts per bucket with 0 for a quiet one, partial first and last buckets, the configuration filter, an event stored twice counted once, buckets adding up to the summary's `totalEvents` for every interval |
+| `TimeSeriesControllerTest` | HTTP behaviour of `GET /v1/stats/timeseries` with a mocked repository: the exact JSON, all configurations without `configId`, required parameters, every bad parameter in one 400, too many points for the interval, 503 |
 
 **`stream-processor`: enrichment and storage**
 
