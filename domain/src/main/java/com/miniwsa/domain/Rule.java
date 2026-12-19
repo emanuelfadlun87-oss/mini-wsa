@@ -18,6 +18,8 @@ public record Rule(
         Severity severity,
         Category category) {
 
+    // A "compact constructor": it runs before the fields are set, every time a Rule is created, so no Rule can exist
+    // without its required parts.
     public Rule {
         Objects.requireNonNull(id, "rule.id is required");
         Objects.requireNonNull(severity, "rule.severity is required");

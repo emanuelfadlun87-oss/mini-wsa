@@ -11,6 +11,7 @@ public class InvalidQueryException extends RuntimeException {
 
     public InvalidQueryException(List<ValidationError> errors) {
         super("invalid query parameters: " + errors);
+        // An unmodifiable copy: nobody can change the errors after the exception is thrown.
         this.errors = List.copyOf(errors);
     }
 

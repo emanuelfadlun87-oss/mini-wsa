@@ -28,6 +28,8 @@ public class QueryExceptionHandler {
 
     static final String UNAVAILABLE_MESSAGE = "data is unavailable right now, please retry";
 
+    // @RestControllerAdvice makes these methods apply to every controller of this app: when one throws, Spring looks for
+    // the handler of that exception type here.
     @ExceptionHandler(InvalidQueryException.class)
     public ResponseEntity<ErrorResponse> invalidQuery(InvalidQueryException e) {
         return ResponseEntity.badRequest().body(new ErrorResponse(e.errors()));

@@ -32,6 +32,7 @@ public class IngestService {
      *                                events (413), or invalid events under the current policy (400)
      */
     public IngestResponse ingest(List<SecurityEventRequest> requests) {
+        // 1. The size of the batch, before any other work.
         if (requests.isEmpty()) {
             throw new BatchRejectedException(HttpStatus.BAD_REQUEST,
                     List.of(ValidationError.ofRequest("request must contain at least one event")));
@@ -42,8 +43,10 @@ public class IngestService {
                             + " events, got " + requests.size())));
         }
 
+        // 2. Every event, one by one: the result holds the good ones (already converted) and the errors of the bad ones.
         ValidationResult result = validator.validate(requests);
 
+        // 3. What to do with a partly valid batch.
         // ALL_OR_NOTHING: any error rejects the batch. PARTIAL: reject only if no event is valid.
         boolean reject = switch (properties.batchPolicy()) {
             case ALL_OR_NOTHING -> result.hasErrors();
@@ -53,8 +56,10 @@ public class IngestService {
             throw new BatchRejectedException(HttpStatus.BAD_REQUEST, result.errors());
         }
 
+        // 4. Waits until Kafka has stored every event, or throws (503). That's what makes the 201 below a real promise.
         publisher.publish(result.validEvents());
 
+        // 5. The 201 body. result.errors() is empty unless the policy is PARTIAL.
         List<AcceptedEvent> accepted = result.validEvents().stream()
                 .map(IngestService::toAccepted)
                 .toList();

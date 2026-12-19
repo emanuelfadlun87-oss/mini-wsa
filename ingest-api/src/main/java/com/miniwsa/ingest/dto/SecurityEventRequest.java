@@ -17,6 +17,9 @@ import jakarta.validation.constraints.PositiveOrZero;
  * {@link Action}, Jackson would fail on "deny" with a generic parse error before validation ran.
  * As strings, they reach the validator, which reports a clear error for each field.
  *
+ * <p>{@code @Valid} on {@code rule} and {@code geoLocation} means "check the annotations inside it too"; without it,
+ * validation would stop at this level. A field without annotations is optional and accepted as it is.
+ *
  * <p>Numbers use boxed types so a missing value is {@code null} and {@code @NotNull} can catch it.
  */
 public record SecurityEventRequest(

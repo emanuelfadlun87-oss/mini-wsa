@@ -32,6 +32,8 @@ import java.util.Objects;
  */
 public final class RepeatOffenderWindow implements Serializable {
 
+    // The version of the saved format. Spark stores this class in its checkpoint; the fixed number lets a newer build read
+    // what an older one saved, as long as the fields stay compatible.
     private static final long serialVersionUID = 1L;
 
     public static final Duration WINDOW = Duration.ofMinutes(10);
@@ -63,6 +65,7 @@ public final class RepeatOffenderWindow implements Serializable {
      * Call it once per event, in timestamp order where possible.
      */
     public boolean checkAndRecord(Instant timestamp) {
+        // The order matters: check first, record after. The other way round, the event would count itself.
         boolean repeatOffender = isRepeatOffender(timestamp);
         record(timestamp);
         return repeatOffender;
@@ -77,12 +80,15 @@ public final class RepeatOffenderWindow implements Serializable {
     public int countInWindow(Instant timestamp) {
         long t = Objects.requireNonNull(timestamp, "timestamp is required").toEpochMilli();
         long from = t - WINDOW.toMillis();
+        // The list is sorted, so the events in the window are next to each other: subtract the two positions, no loop.
+        // Example: times [1, 4, 6, 9] and window [4, 9] → positions 1 to 4 → 3 events.
         return firstIndexAfter(t) - firstIndexAtOrAfter(from);
     }
 
     /** Adds an event's timestamp, keeping the list sorted. */
     public void record(Instant timestamp) {
         long t = Objects.requireNonNull(timestamp, "timestamp is required").toEpochMilli();
+        // Insert at the right place instead of at the end: a late event belongs before newer ones.
         timestamps.add(firstIndexAfter(t), t);
     }
 
@@ -92,6 +98,7 @@ public final class RepeatOffenderWindow implements Serializable {
      */
     public void evictBefore(Instant cutoff) {
         long c = Objects.requireNonNull(cutoff, "cutoff is required").toEpochMilli();
+        // Everything before this position is too old. subList is a view, so clearing it removes those items from the list.
         timestamps.subList(0, firstIndexAtOrAfter(c)).clear();
     }
 
@@ -112,13 +119,17 @@ public final class RepeatOffenderWindow implements Serializable {
 
     /** Index of the first timestamp {@code >= value} (or size() if none). */
     private int firstIndexAtOrAfter(long value) {
+        // Classic binary search: the answer is always between low and high, and each step halves that range.
         int low = 0;
         int high = timestamps.size();
         while (low < high) {
+            // >>> 1 divides by 2, and stays correct even if low + high overflows an int.
             int mid = (low + high) >>> 1;
             if (timestamps.get(mid) < value) {
+                // mid is too small: the answer is to its right.
                 low = mid + 1;
             } else {
+                // mid fits, but an earlier one might too: keep looking to the left.
                 high = mid;
             }
         }
@@ -127,6 +138,7 @@ public final class RepeatOffenderWindow implements Serializable {
 
     /** Index of the first timestamp {@code > value} (or size() if none). */
     private int firstIndexAfter(long value) {
+        // For whole numbers, "> value" is the same as ">= value + 1". MAX_VALUE + 1 would overflow, so it's handled apart.
         return value == Long.MAX_VALUE ? timestamps.size() : firstIndexAtOrAfter(value + 1);
     }
 }

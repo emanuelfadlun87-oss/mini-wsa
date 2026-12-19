@@ -48,11 +48,13 @@ public final class DataGeneratorApp {
             return BAD_OPTIONS;
         }
 
+        // A Random with the same seed gives the same numbers, so the same events. Without a seed, each run is different.
         Random random = options.seed() == null ? new Random() : new Random(options.seed());
         List<GeneratedEvent> events = new EventGenerator(random, clock).generate(options.settings());
         List<List<GeneratedEvent>> batches = batches(events, options.batchSize());
 
         try {
+            // --out given: write files. Otherwise: send over HTTP.
             if (options.out() != null) {
                 List<Path> files = BatchFileWriter.write(options.out(), batches);
                 out.printf("Wrote %,d events in %d files to %s%n", events.size(), files.size(), options.out());
@@ -64,6 +66,7 @@ public final class DataGeneratorApp {
             err.println("error: " + e.getMessage());
             return FAILED;
         } catch (InterruptedException e) {
+            // Catching the exception clears the "interrupted" mark; set it again for whoever runs after us.
             Thread.currentThread().interrupt();
             err.println("interrupted");
             return FAILED;

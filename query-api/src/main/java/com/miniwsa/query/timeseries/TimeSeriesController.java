@@ -21,6 +21,7 @@ public class TimeSeriesController {
         this.timeSeriesService = timeSeriesService;
     }
 
+    // Only HTTP here. Errors are thrown as exceptions, and QueryExceptionHandler turns them into 400 or 503.
     @GetMapping("/v1/stats/timeseries")
     public TimeSeriesResponse timeSeries(@RequestParam(required = false) String configId,
                                          @RequestParam(required = false) String from,

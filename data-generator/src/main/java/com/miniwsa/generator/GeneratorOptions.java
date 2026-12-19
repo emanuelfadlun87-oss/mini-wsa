@@ -48,6 +48,7 @@ public record GeneratorOptions(GeneratorSettings settings, Long seed, int batchS
     private static final Pattern DURATION = Pattern.compile("(\\d+)([smh])");
 
     public static GeneratorOptions parse(String... args) {
+        // Start from the defaults; each option given replaces one of them.
         int count = GeneratorSettings.DEFAULT_COUNT;
         Duration span = GeneratorSettings.DEFAULT_SPAN;
         List<Long> configs = GeneratorSettings.DEFAULT_CONFIG_IDS;
@@ -57,6 +58,7 @@ public record GeneratorOptions(GeneratorSettings settings, Long seed, int batchS
         URI url = DEFAULT_URL;
         Path out = null;
 
+        // Two by two: the name, then its value. If an option is given twice, the last one wins.
         for (int i = 0; i < args.length; i += 2) {
             String name = args[i];
             if (i + 1 >= args.length) {

@@ -28,6 +28,8 @@ public class IngestController {
         this.ingestService = ingestService;
     }
 
+    // Only HTTP here: Spring turns the JSON into records, the service does the work, and the result becomes JSON again.
+    // Errors are thrown as exceptions, and IngestExceptionHandler turns them into 400, 413 or 503.
     @PostMapping(path = "/v1/events/ingest", consumes = MediaType.APPLICATION_JSON_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
     public IngestResponse ingest(@RequestBody List<SecurityEventRequest> events) {

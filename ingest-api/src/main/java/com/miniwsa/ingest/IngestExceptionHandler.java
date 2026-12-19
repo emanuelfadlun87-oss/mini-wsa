@@ -29,6 +29,7 @@ public class IngestExceptionHandler {
     /** Seconds a client should wait before retrying after a 503. */
     static final String RETRY_AFTER_SECONDS = "5";
 
+    /** Our own validation said no. The service already chose the status (400 or 413) and the errors. */
     @ExceptionHandler(BatchRejectedException.class)
     public ResponseEntity<ErrorResponse> batchRejected(BatchRejectedException e) {
         return ResponseEntity.status(e.status()).body(new ErrorResponse(e.errors()));
@@ -54,6 +55,7 @@ public class IngestExceptionHandler {
      */
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ResponseEntity<ErrorResponse> unreadable(HttpMessageNotReadableException e) {
+        // MismatchedInputException = valid JSON, wrong type. Anything else = not JSON, or no body at all.
         ValidationError error = e.getCause() instanceof MismatchedInputException mismatch
                 ? wrongType(mismatch)
                 : ValidationError.ofRequest("request body must be a JSON event or an array of events");
@@ -65,18 +67,21 @@ public class IngestExceptionHandler {
         Integer index = null;
         List<String> fields = new ArrayList<>();
         for (JsonMappingException.Reference ref : e.getPath()) {
+            // Each step of the path is either a field name or a position in the array.
             if (ref.getFieldName() != null) {
                 fields.add(ref.getFieldName());
             } else if (index == null && ref.getIndex() >= 0) {
                 index = ref.getIndex();
             }
         }
+        // No field name: the event itself is wrong, for example a number where an object should be: [ 42 ].
         if (fields.isEmpty()) {
             return new ValidationError(index, null, null, "must be a JSON object");
         }
         return new ValidationError(index, null, String.join(".", fields), expected(e.getTargetType()));
     }
 
+    /** Says what was expected in JSON words: a client doesn't know our Java types. */
     private static String expected(Class<?> type) {
         if (type == null) {
             return "has the wrong type";

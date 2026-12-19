@@ -15,6 +15,7 @@ import java.util.Objects;
  */
 public final class AttackClassifier {
 
+    // Only static methods: a private constructor stops anyone from creating an instance.
     private AttackClassifier() {
     }
 

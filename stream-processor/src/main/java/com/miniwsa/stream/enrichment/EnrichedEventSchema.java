@@ -21,6 +21,7 @@ import java.time.Instant;
  */
 public final class EnrichedEventSchema {
 
+    // The last argument is "may it be null?": false for required columns, left out (= true) for optional ones.
     public static final StructType SCHEMA = new StructType()
             .add("event_id", DataTypes.StringType, false)
             .add("timestamp", DataTypes.TimestampType, false)

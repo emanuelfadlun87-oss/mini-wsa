@@ -21,6 +21,7 @@ public class StatsController {
         this.statsService = statsService;
     }
 
+    // Only HTTP here. Errors are thrown as exceptions, and QueryExceptionHandler turns them into 400 or 503.
     @GetMapping("/v1/stats/summary")
     public StatsSummaryResponse summary(@RequestParam(required = false) String configId,
                                         @RequestParam(required = false) String from,

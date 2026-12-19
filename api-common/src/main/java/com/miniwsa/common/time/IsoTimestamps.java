@@ -15,8 +15,14 @@ public final class IsoTimestamps {
     private IsoTimestamps() {
     }
 
+    /**
+     * Optional.empty() means "not a valid timestamp". The callers decide what to do with it: they turn it into an error for
+     * the client, so a bad value is an expected result here, not an exception.
+     */
     public static Optional<Instant> parse(String value) {
         try {
+            // OffsetDateTime insists on a zone (Z or +02:00). toInstant() then drops it: 16:32+02:00 and 14:32Z become the
+            // same instant. From here on, the whole system works in UTC.
             return Optional.of(OffsetDateTime.parse(value).toInstant());
         } catch (DateTimeParseException e) {
             return Optional.empty();

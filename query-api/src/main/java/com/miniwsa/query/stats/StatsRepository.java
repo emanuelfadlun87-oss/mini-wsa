@@ -18,7 +18,7 @@ import java.util.List;
  * <p>Every query reads {@code FROM security_events FINAL WHERE <range filter>}:
  * <ul>
  *   <li><b>{@code FINAL}</b> makes ClickHouse collapse rows with the same sorting key while reading, so an event
- *       stored twice (a retry, a replayed micro-batch) that hasn't been merged yet counts once.</li>
+ *       stored twice (a micro-batch written again after a failure) that hasn't been merged yet counts once.</li>
  *   <li><b>The filter is on the start of the sorting key</b> ({@code config_id, timestamp}), so ClickHouse reads
  *       only the partitions (days) and the index ranges of the requested configuration and time range. That also
  *       keeps the cost of {@code FINAL} limited to the data the query needs.</li>
@@ -49,6 +49,7 @@ public class StatsRepository {
 
     public StatsSummary summarize(StatsQuery query) {
         EventFilter filter = EventFilter.of(query.configId(), query.from(), query.to());
+        // Five queries, one after the other, all with the same WHERE.
         return new StatsSummary(
                 totalEvents(filter),
                 byCategory(filter),
@@ -58,12 +59,18 @@ public class StatsRepository {
     }
 
     private long totalEvents(EventFilter filter) {
+        // queryForObject: for a query that returns exactly one row with one value.
         Long total = jdbc.queryForObject(
                 "SELECT count() FROM security_events FINAL " + filter.where(),
                 Long.class, filter.args());
         return total == null ? 0 : total;
     }
 
+    /**
+     * Like the methods below: one group per value, most events first; the name breaks ties, so the order is always the
+     * same. {@code %s} receives the WHERE text, which holds only {@code ?} marks; the request's values
+     * go in {@code filter.args()}.
+     */
     private List<CategoryStats> byCategory(EventFilter filter) {
         return jdbc.query("""
                         SELECT category, count() AS events, avg(threat_score) AS avg_score

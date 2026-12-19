@@ -16,6 +16,9 @@ import java.util.List;
 /**
  * The JSON of {@code GET /v1/events/samples}: one page of events, newest first, with the {@code total} that match
  * (for paging) and the {@code limit} and {@code offset} used, so a client can compute the next page.
+ *
+ * <p>Separate from the domain record on purpose: we can rename or add a field inside the code without changing the JSON
+ * that clients depend on.
  */
 public record SamplesResponse(long total, int limit, int offset, List<SampleEvent> events) {
 

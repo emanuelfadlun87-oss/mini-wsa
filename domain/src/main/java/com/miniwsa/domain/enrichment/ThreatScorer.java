@@ -35,6 +35,7 @@ public final class ThreatScorer {
 
     public static int score(SecurityEvent event, boolean repeatOffender) {
         Objects.requireNonNull(event, "event is required");
+        // Four independent parts, added up. Example: CRITICAL (40) + DENY (20) + /login (15) + repeat offender (15) = 90.
         int score = severityPoints(event.rule().severity())
                 + actionPoints(event.action())
                 + (isSensitivePath(event.path()) ? SENSITIVE_PATH_POINTS : 0)
@@ -43,6 +44,7 @@ public final class ThreatScorer {
     }
 
     static int severityPoints(Severity severity) {
+        // No default: if a severity is added to the enum, this stops compiling until it gets its points.
         return switch (severity) {
             case CRITICAL -> 40;
             case HIGH -> 30;
@@ -60,6 +62,7 @@ public final class ThreatScorer {
     }
 
     static boolean isSensitivePath(String path) {
+        // One condition with ||, so a path with both, such as /admin/login, gets the 15 points once.
         return path.contains("/admin") || path.contains("/login");
     }
 

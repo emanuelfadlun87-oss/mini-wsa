@@ -47,10 +47,13 @@ public class KafkaEventPublisher implements EventPublisher {
     @Override
     public void publish(List<SecurityEvent> events) {
         try {
+            // Start all the sends without waiting in between. send(topic, key, value) returns a future: "I'll tell you when
+            // Kafka has it". Waiting for each one before sending the next would be far slower.
             CompletableFuture<?>[] sends = events.stream()
                     .map(event -> kafkaTemplate.send(properties.topic(), event.clientIp(), toJson(event)))
                     .toArray(CompletableFuture[]::new);
 
+            // Now wait once, for all of them together. If any of them failed, get() throws.
             CompletableFuture.allOf(sends).get(properties.sendTimeout().toMillis(), TimeUnit.MILLISECONDS);
         } catch (org.springframework.kafka.KafkaException | org.apache.kafka.common.KafkaException e) {
             // send() itself failed, e.g. it couldn't reach Kafka within max.block.ms.

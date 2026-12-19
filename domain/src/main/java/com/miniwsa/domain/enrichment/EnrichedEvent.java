@@ -17,6 +17,7 @@ public record EnrichedEvent(SecurityEvent event, String attackType, int threatSc
     public EnrichedEvent {
         Objects.requireNonNull(event, "event is required");
         Objects.requireNonNull(attackType, "attackType is required");
+        // A score out of range would be a bug in ThreatScorer. Failing here is better than storing a wrong number.
         if (threatScore < 0 || threatScore > ThreatScorer.MAX_SCORE) {
             throw new IllegalArgumentException("threatScore must be between 0 and 100, got " + threatScore);
         }

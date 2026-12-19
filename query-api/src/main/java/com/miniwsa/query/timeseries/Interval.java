@@ -31,6 +31,9 @@ public enum Interval {
      * bucket for {@code 5m}. The same rounding as ClickHouse's {@code toStartOfInterval}.
      */
     public Instant bucketStart(Instant time) {
+        // Example for 5m (300 s): 14:03:20 is 50,600 s into the day → 50,600 / 300 = 168 whole buckets → 168 × 300 =
+        // 50,400 s = 14:00. Same idea here, counting the seconds since 1970. floorDiv rounds down
+        // also for times before 1970.
         long seconds = length.toSeconds();
         return Instant.ofEpochSecond(Math.floorDiv(time.getEpochSecond(), seconds) * seconds);
     }

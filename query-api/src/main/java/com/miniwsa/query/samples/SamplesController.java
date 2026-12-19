@@ -24,6 +24,7 @@ public class SamplesController {
         this.samplesService = samplesService;
     }
 
+    // Only HTTP here. Errors are thrown as exceptions, and QueryExceptionHandler turns them into 400 or 503.
     @GetMapping("/v1/events/samples")
     public SamplesResponse samples(@RequestParam(required = false) String configId,
                                    @RequestParam(required = false) String from,

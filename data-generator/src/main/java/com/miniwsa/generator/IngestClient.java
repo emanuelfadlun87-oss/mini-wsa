@@ -55,6 +55,7 @@ public class IngestClient {
                 .timeout(Duration.ofSeconds(30))
                 .POST(HttpRequest.BodyPublishers.ofString(jsonArray))
                 .build();
+        // No end condition here: the loop ends by returning (201) or by throwing (rejected, or too many attempts).
         for (int attempt = 1; ; attempt++) {
             String failure;
             Optional<Duration> retryAfter = Optional.empty();
@@ -64,6 +65,7 @@ public class IngestClient {
                 if (status == 201) {
                     return;
                 }
+                // Below 500 the problem is in our request: sending it again can't help.
                 if (status < 500) {
                     throw new IngestException("the ingest API rejected a batch with " + status + ": " + response.body());
                 }
@@ -76,6 +78,8 @@ public class IngestClient {
                 throw new IngestException(failure + "; gave up after " + MAX_ATTEMPTS + " attempts");
             }
             retries++;
+            // 1L << n is 2 to the power of n: waits of 1, 2, 4 and 8 seconds, so a struggling server
+            // gets more and more rest.
             sleeper.sleep(retryAfter.orElse(Duration.ofSeconds(1L << (attempt - 1))));
         }
     }

@@ -17,6 +17,7 @@ public class BatchRejectedException extends RuntimeException {
     public BatchRejectedException(HttpStatus status, List<ValidationError> errors) {
         super(status + ": " + errors.size() + " error(s)");
         this.status = status;
+        // An unmodifiable copy: nobody can change the errors after the exception is thrown.
         this.errors = List.copyOf(errors);
     }
 

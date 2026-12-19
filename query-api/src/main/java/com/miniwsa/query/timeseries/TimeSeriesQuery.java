@@ -32,6 +32,8 @@ public record TimeSeriesQuery(Long configId, Instant from, Instant to, Interval 
     /** How many buckets {@code [from, to)} touches, the partial ones at either end included. */
     public static long bucketCount(Instant from, Instant to, Interval interval) {
         // to is exclusive: a range that ends exactly on a bucket's start doesn't touch that bucket.
+        // Example: [14:03, 14:10) with 5m touches the 14:00 and 14:05 buckets. From 14:00 to just before 14:10 there is one
+        // whole interval, plus the bucket that was started: 2.
         Duration untilLastInstant = Duration.between(interval.bucketStart(from), to).minusNanos(1);
         return untilLastInstant.dividedBy(interval.length()) + 1;
     }

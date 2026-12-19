@@ -26,11 +26,13 @@ public class IpAddressValidator implements ConstraintValidator<IpAddress, String
 
     /** Four decimal parts from 0 to 255, without leading zeros ("01" could be read as octal). */
     static boolean isIpv4(String value) {
+        // -1 keeps empty parts at the end: "1.2.3." gives 4 parts, the last one empty, and is rejected below.
         String[] parts = value.split("\\.", -1);
         if (parts.length != 4) {
             return false;
         }
         for (String part : parts) {
+            // At most 3 digits, so parseInt below can't fail or overflow.
             if (part.isEmpty() || part.length() > 3 || !part.chars().allMatch(Character::isDigit)) {
                 return false;
             }

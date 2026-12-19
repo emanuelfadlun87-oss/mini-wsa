@@ -32,8 +32,11 @@ public final class EnrichmentPipeline {
 
     public static Dataset<Row> enrich(Dataset<Row> events, Duration watermarkDelay) {
         return events
+                // Must come before the steps that use it. Example: newest event 14:30, delay 10 min → watermark 14:20.
                 .withWatermark("timestamp", watermarkDelay.toMillis() + " milliseconds")
+                // Before scoring, so a retried event doesn't count twice towards the repeat-offender bonus.
                 .dropDuplicatesWithinWatermark("eventId")
+                // All the events of one IP go to the same task, together with that IP's state.
                 .groupByKey((MapFunction<Row, String>) row -> row.getAs("clientIp"), Encoders.STRING())
                 .flatMapGroupsWithState(
                         new ScoringFunction(),

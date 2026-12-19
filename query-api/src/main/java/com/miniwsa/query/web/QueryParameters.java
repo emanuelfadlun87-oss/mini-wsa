@@ -59,7 +59,10 @@ public final class QueryParameters {
         return oneOf(name, value, type, Enum::name, false);
     }
 
-    /** As {@link #enumValue}, for an enum whose values have their own name in the API, such as {@code 5m}. */
+    /**
+     * As {@link #enumValue}, for an enum whose values have their own name in the API, such as {@code 5m}. {@code label} says
+     * how to get that name from a constant: {@code Enum::name} gives "DENY", {@code Interval::label} gives "5m".
+     */
     public <E extends Enum<E>> E oneOf(String name, String value, Class<E> type, Function<E, String> label,
                                        boolean required) {
         if (isMissing(value)) {
@@ -119,6 +122,10 @@ public final class QueryParameters {
         return value == null || value.isBlank();
     }
 
+    /**
+     * Remembers the error and returns null, so a reader can write {@code return error(...)} in one line. It's
+     * generic so it fits every reader's return type (Long, Instant, an enum): null is valid for all of them.
+     */
     private <T> T error(String name, String message) {
         errors.add(ValidationError.ofParameter(name, message));
         return null;

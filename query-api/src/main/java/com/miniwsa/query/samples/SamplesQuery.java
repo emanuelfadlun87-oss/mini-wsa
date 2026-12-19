@@ -28,6 +28,8 @@ public record SamplesQuery(Long configId, Instant from, Instant to, Category cat
      */
     public static final int MAX_OFFSET = 10_000;
 
+    // The service already checked these and answered 400. This is the last line of defence: a wrong query can't exist,
+    // whoever creates it (a test, a future endpoint).
     public SamplesQuery {
         if (limit < 1 || limit > MAX_LIMIT) {
             throw new IllegalArgumentException("limit must be between 1 and " + MAX_LIMIT);

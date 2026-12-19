@@ -50,6 +50,7 @@ public record SecurityEvent(
         Long responseSize,
         Instant receivedAt) {
 
+    // configId isn't checked: it's a primitive long, so it can't be null. The optional fields may be null.
     public SecurityEvent {
         Objects.requireNonNull(eventId, "eventId is required");
         Objects.requireNonNull(timestamp, "timestamp is required");

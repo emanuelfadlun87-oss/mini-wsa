@@ -40,6 +40,7 @@ public class EventValidator {
     /** How far ahead of our clock an event's timestamp may be, to allow for clock differences. */
     static final Duration MAX_CLOCK_SKEW = Duration.ofMinutes(5);
 
+    // Both are passed in by Spring through the constructor, so a test can give its own (for example a fixed clock).
     private final Validator validator;
     private final Clock clock;
 
@@ -56,10 +57,12 @@ public class EventValidator {
 
         for (int index = 0; index < requests.size(); index++) {
             SecurityEventRequest request = requests.get(index);
+            // The JSON array itself can contain null: [ {...}, null ].
             if (request == null) {
                 errors.add(new ValidationError(index, null, null, "event must not be null"));
                 continue;
             }
+            // Don't stop at the first bad event: the client gets every problem of the batch in one answer.
             List<ValidationError> eventErrors = validateOne(index, request, receivedAt);
             if (eventErrors.isEmpty()) {
                 valid.add(toDomain(request, receivedAt));
@@ -72,12 +75,15 @@ public class EventValidator {
 
     private List<ValidationError> validateOne(int index, SecurityEventRequest request, Instant now) {
         List<ValidationError> errors = new ArrayList<>();
+        // Runs every annotation (@NotBlank, @IpAddress, ...) and gives back one violation per broken rule.
+        // The property path is the field's name, with a dot for nested ones: "rule.severity".
         for (ConstraintViolation<SecurityEventRequest> violation : validator.validate(request)) {
             errors.add(new ValidationError(
                     index, request.eventId(), violation.getPropertyPath().toString(), violation.getMessage()));
         }
         // The annotation already reports a badly formatted timestamp; here we only check a valid one.
         if (request.timestamp() != null) {
+            // Read it as: if it parses, and it's after now + 5 minutes, add an error.
             IsoTimestamps.parse(request.timestamp())
                     .filter(timestamp -> timestamp.isAfter(now.plus(MAX_CLOCK_SKEW)))
                     .ifPresent(timestamp -> errors.add(new ValidationError(
@@ -93,6 +99,7 @@ public class EventValidator {
     private SecurityEvent toDomain(SecurityEventRequest request, Instant receivedAt) {
         RuleRequest rule = request.rule();
         GeoLocationRequest geo = request.geoLocation();
+        // From strings to real types: the timestamp becomes an Instant, "DENY" becomes Action.DENY, and so on.
         return new SecurityEvent(
                 request.eventId(),
                 IsoTimestamps.parse(request.timestamp()).orElseThrow(),

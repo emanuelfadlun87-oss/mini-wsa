@@ -34,7 +34,10 @@ public final class RawEventParser {
 
     public static Dataset<Row> parse(Dataset<Row> kafkaRecords) {
         return kafkaRecords
+                // Bytes → text → one column "event" that holds the whole object.
+                // Text that isn't JSON gives nulls, not an error.
                 .select(from_json(col("value").cast("string"), RawEventSchema.SCHEMA, Map.of()).as("event"))
+                // Open that object: one column per field (eventId, timestamp, ...).
                 .select("event.*")
                 .where(col("eventId").isNotNull());
     }
@@ -46,6 +49,7 @@ public final class RawEventParser {
      * @throws NullPointerException     if a required field is missing
      */
     public static SecurityEvent toSecurityEvent(Row row) {
+        // The nested JSON objects are rows inside the row.
         Row rule = row.getAs("rule");
         Row geo = row.getAs("geoLocation");
         return new SecurityEvent(

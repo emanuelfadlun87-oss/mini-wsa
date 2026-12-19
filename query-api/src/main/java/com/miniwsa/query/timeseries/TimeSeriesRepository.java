@@ -29,6 +29,7 @@ public class TimeSeriesRepository {
     /** Every bucket the range touches, in time order. The first and last count only events inside the range. */
     public List<Bucket> countPerBucket(TimeSeriesQuery query) {
         EventFilter filter = EventFilter.of(query.configId(), query.from(), query.to());
+        // Bucket start → count, only for the buckets that have events. No ORDER BY: fillGaps puts them in time order.
         Map<Instant, Long> counts = new HashMap<>();
         // The interval's seconds come from our enum, never from the request text, so formatting them in is safe.
         jdbc.query("""
@@ -48,6 +49,7 @@ public class TimeSeriesRepository {
     /** One bucket per interval over the whole range, with 0 where {@code counts} has nothing. */
     static List<Bucket> fillGaps(TimeSeriesQuery query, Map<Instant, Long> counts) {
         List<Bucket> buckets = new ArrayList<>();
+        // Walk over the range one interval at a time, and look up each bucket. Not in the map = no events = 0.
         Instant start = query.interval().bucketStart(query.from());
         while (start.isBefore(query.to())) {
             buckets.add(new Bucket(start, counts.getOrDefault(start, 0L)));

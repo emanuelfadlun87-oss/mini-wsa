@@ -37,7 +37,8 @@ public class TimeSeriesService {
         Instant end = params.timestamp("to", to, true);
         params.checkRange(start, end);
         Interval size = params.oneOf("interval", interval, Interval.class, Interval::label, true);
-        // The number of buckets only means something once the range and the interval are both valid.
+        // Stop here if anything is wrong: the number of buckets only means something once the range and the interval are
+        // both valid (and bucketCount would fail on a null).
         params.throwIfInvalid();
 
         params.check(TimeSeriesQuery.bucketCount(start, end, size) <= TimeSeriesQuery.MAX_BUCKETS,

@@ -23,6 +23,7 @@ public final class ClickHouseWriter implements VoidFunction2<Dataset<Row>, Long>
     private static final String TABLE = "security_events";
     private static final String DRIVER = "com.clickhouse.jdbc.Driver";
 
+    // Only strings: Spark may need to serialize this object, and an open connection can't be.
     private final String url;
     private final String user;
     private final String password;

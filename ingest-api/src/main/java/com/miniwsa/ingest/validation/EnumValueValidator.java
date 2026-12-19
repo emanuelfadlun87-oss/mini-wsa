@@ -13,6 +13,7 @@ public class EnumValueValidator implements ConstraintValidator<EnumValue, String
 
     private List<String> allowed;
 
+    /** Called once, with the annotation: for {@code @EnumValue(Action.class)} the list is DENY, ALERT, MONITOR. */
     @Override
     public void initialize(EnumValue annotation) {
         allowed = Arrays.stream(annotation.value().getEnumConstants())
@@ -20,6 +21,7 @@ public class EnumValueValidator implements ConstraintValidator<EnumValue, String
                 .toList();
     }
 
+    /** Called for every value. Keeps no state between calls, so one validator can serve many requests at once. */
     @Override
     public boolean isValid(String value, ConstraintValidatorContext context) {
         if (value == null || value.isBlank() || allowed.contains(value)) {

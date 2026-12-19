@@ -32,6 +32,7 @@ public class SamplesService {
      */
     static SamplesQuery parse(String configId, String from, String to, String category, String action,
                               String limit, String offset) {
+        // Each call reads one parameter and remembers its error, if any. Nothing is thrown until throwIfInvalid().
         QueryParameters params = new QueryParameters();
         Long config = params.configId(configId);
         Instant start = params.timestamp("from", from, false);
@@ -42,6 +43,7 @@ public class SamplesService {
         int lim = params.integer("limit", limit, SamplesQuery.DEFAULT_LIMIT, 1, SamplesQuery.MAX_LIMIT);
         int off = params.integer("offset", offset, 0, 0, SamplesQuery.MAX_OFFSET);
         params.throwIfInvalid();
+        // Only valid values get here.
         return new SamplesQuery(config, start, end, cat, act, lim, off);
     }
 }

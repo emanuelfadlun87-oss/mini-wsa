@@ -20,6 +20,7 @@ final class ProgressLogger extends StreamingQueryListener {
     @Override
     public void onQueryProgress(QueryProgressEvent event) {
         var progress = event.progress();
+        // Spark also reports idle moments. Logging them would hide the useful lines.
         if (progress.numInputRows() > 0) {
             log.info("Batch {}: {} events from Kafka in {} ms, watermark {}", progress.batchId(),
                     progress.numInputRows(), progress.batchDuration(), progress.eventTime().get("watermark"));

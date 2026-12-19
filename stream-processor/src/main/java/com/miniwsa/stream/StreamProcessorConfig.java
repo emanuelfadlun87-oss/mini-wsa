@@ -28,12 +28,14 @@ public record StreamProcessorConfig(String sparkMaster, String kafkaBootstrapSer
                                     int shufflePartitions, String checkpointDir, String clickHouseUrl,
                                     String clickHouseUser, String clickHousePassword) {
 
+    /** Takes the variables as a map instead of reading them itself, so a test can pass its own. */
     public static StreamProcessorConfig fromEnvironment(Map<String, String> env) {
         return new StreamProcessorConfig(
                 env.getOrDefault("SPARK_MASTER", "local[*]"),
                 env.getOrDefault("KAFKA_BOOTSTRAP_SERVERS", "localhost:9092"),
                 env.getOrDefault("KAFKA_TOPIC", "raw-events"),
                 env.getOrDefault("KAFKA_STARTING_OFFSETS", "earliest"),
+                // Java's ISO-8601 durations: PT1S = 1 second, PT10M = 10 minutes.
                 Duration.parse(env.getOrDefault("TRIGGER_INTERVAL", "PT1S")),
                 Duration.parse(env.getOrDefault("WATERMARK_DELAY", "PT10M")),
                 Integer.parseInt(env.getOrDefault("SHUFFLE_PARTITIONS", "6")),

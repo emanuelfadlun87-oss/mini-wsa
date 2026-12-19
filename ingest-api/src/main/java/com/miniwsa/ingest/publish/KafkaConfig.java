@@ -19,6 +19,7 @@ public class KafkaConfig {
 
     @Bean
     public NewTopic rawEventsTopic(PublishProperties properties) {
+        // The partitions are how the work is split: at most 6 consumers can read this topic in parallel.
         return TopicBuilder.name(properties.topic())
                 .partitions(properties.partitions())
                 .replicas(properties.replicas())

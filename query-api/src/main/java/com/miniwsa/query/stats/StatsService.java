@@ -31,6 +31,8 @@ public class StatsService {
      * optional: without it the stats cover every configuration.
      */
     static StatsQuery parse(String configId, String from, String to) {
+        // Each call reads one parameter and remembers its error, if any. Nothing is thrown until throwIfInvalid(), so the
+        // client gets all the errors at once.
         QueryParameters params = new QueryParameters();
         Long config = params.configId(configId);
         Instant start = params.timestamp("from", from, true);

@@ -26,6 +26,8 @@ public record EventFilter(String where, Object[] args) {
 
     /** As above, and with this category and action; {@code null} = not filtered on. */
     public static EventFilter of(Long configId, Instant from, Instant to, Category category, Action action) {
+        // The two lists grow together: each condition with a ? adds its value at the same position.
+        // Example: configId and from given → "WHERE config_id = ? AND timestamp >= ...(?)" with args [14227, 1779285600000].
         List<String> conditions = new ArrayList<>();
         List<Object> args = new ArrayList<>();
         if (configId != null) {
@@ -37,6 +39,7 @@ public record EventFilter(String where, Object[] args) {
             args.add(from.toEpochMilli());
         }
         if (to != null) {
+            // < and not <=: an event exactly at "to" belongs to the next range.
             conditions.add("timestamp < fromUnixTimestamp64Milli(?, 'UTC')");
             args.add(to.toEpochMilli());
         }

@@ -14,7 +14,8 @@ import org.slf4j.LoggerFactory;
 import java.util.concurrent.TimeoutException;
 
 /**
- * The stream processor: a Spark Structured Streaming job that reads raw events from Kafka.
+ * The stream processor: a Spark Structured Streaming job that reads raw events from Kafka, scores them and writes
+ * them to ClickHouse.
  *
  * <p>Spark runs the query as a series of micro-batches: every {@code triggerInterval} it reads the Kafka records
  * that arrived since the last batch, from all partitions, and processes them together.
@@ -61,6 +62,11 @@ public final class StreamProcessorApp {
      * so it tests exactly what runs in production.
      */
     static StreamingQuery start(SparkSession spark, StreamProcessorConfig config) throws TimeoutException {
+        // Nothing runs while these lines execute: they only describe the steps (a plan). Spark starts working at
+        // start(), and then runs the same plan for every micro-batch.
+        //
+        // 1. Where the events come from. startingOffsets only matters the first time; later, the
+        // checkpoint says where to go on.
         Dataset<Row> kafkaRecords = spark.readStream()
                 .format("kafka")
                 .option("kafka.bootstrap.servers", config.kafkaBootstrapServers())
@@ -68,9 +74,11 @@ public final class StreamProcessorApp {
                 .option("startingOffsets", config.startingOffsets())
                 .load();
 
+        // 2. From JSON text to columns, and 3. dedup, classification and scoring.
         Dataset<Row> events = RawEventParser.parse(kafkaRecords);
         Dataset<Row> enriched = EnrichmentPipeline.enrich(events, config.watermarkDelay());
 
+        // 4. Where the results go.
         return enriched
                 .writeStream()
                 .foreachBatch(new ClickHouseWriter(

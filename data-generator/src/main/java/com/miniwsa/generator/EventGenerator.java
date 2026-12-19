@@ -54,6 +54,7 @@ public class EventGenerator {
         // Millisecond precision, like the storage (DateTime64(3)).
         Instant end = clock.instant().truncatedTo(ChronoUnit.MILLIS);
         Instant start = end.minus(settings.span());
+        // Example: 10,000 events with a wave share of 0.4 → 4,000 in waves, 6,000 as background.
         int waveEvents = (int) Math.round(settings.count() * settings.waveShare());
         List<GeneratedEvent> events = new ArrayList<>(settings.count());
         events.addAll(waves(settings, waveEvents, start, end));
@@ -70,6 +71,7 @@ public class EventGenerator {
         List<GeneratedEvent> events = new ArrayList<>(total);
         Set<String> attackers = new HashSet<>();
         while (events.size() < total) {
+            // The last wave may be smaller, so the total is exactly what was asked for.
             int size = (int) Math.min(between(WAVE_MIN_EVENTS, WAVE_MAX_EVENTS), total - events.size());
             events.addAll(wave(settings, size, newAttacker(attackers), start, end));
         }
@@ -84,12 +86,14 @@ public class EventGenerator {
                                       Instant end) {
         Duration length = Duration.ofMillis(between((int) WAVE_MIN_DURATION.toMillis(),
                 (int) WAVE_MAX_DURATION.toMillis()));
+        // A very short --span (30s) may be shorter than the wave: shorten the wave to fit.
         if (length.compareTo(Duration.between(start, end)) > 0) {
             length = Duration.between(start, end);
         }
         Instant waveStart = randomTimeBetween(start, end.minus(length));
         Instant waveEnd = waveStart.plus(length);
 
+        // Chosen once, before the loop: every event of the wave shares them. Only the id, time, policy and sizes vary.
         RuleTemplate rule = pick(Catalog.RULES);
         Target target = pick(rule.targets());
         long configId = pick(settings.configIds());
@@ -110,6 +114,7 @@ public class EventGenerator {
     private String newAttacker(Set<String> used) {
         for (int attempt = 0; attempt < 1_000; attempt++) {
             String ip = pick(Catalog.ATTACKER_PREFIXES) + (1 + random.nextInt(254));
+            // add() returns false if the IP was already in the set.
             if (used.add(ip)) {
                 return ip;
             }
@@ -179,6 +184,7 @@ public class EventGenerator {
     }
 
     private Instant randomTimeBetween(Instant start, Instant end) {
+        // nextDouble() is from 0 up to, not including, 1. The + 1 makes the last millisecond possible too.
         long millis = end.toEpochMilli() - start.toEpochMilli();
         return start.plusMillis((long) (random.nextDouble() * (millis + 1)));
     }
@@ -188,6 +194,8 @@ public class EventGenerator {
     }
 
     private <T> T weighted(Map<T, Integer> weights) {
+        // Like a wheel with 100 slots: DENY has 50 of them, ALERT 30, MONITOR 20. Roll a slot, then walk along the
+        // values and subtract each one's slots until the number drops below 0: that's whose slot it was.
         int roll = random.nextInt(weights.values().stream().mapToInt(Integer::intValue).sum());
         // Sorted, so the same seed gives the same choice whatever order the map iterates in.
         for (Map.Entry<T, Integer> entry : weights.entrySet().stream()

@@ -60,7 +60,11 @@ public record StatsSummaryResponse(Long configId, TimeRange timeRange, long tota
                         .toList());
     }
 
-    /** 72.25 → 72.3: half-up, the rounding people expect (BigDecimal, so binary fractions don't round 72.25 down). */
+    /**
+     * 72.25 → 72.3: half-up, the rounding people expect. {@code BigDecimal.valueOf} starts from the number as it's
+     * printed, so 72.35 gives 72.4; as a binary fraction it's slightly below 72.35, and
+     * {@code new BigDecimal(72.35)} would give 72.3.
+     */
     static double oneDecimal(double value) {
         return BigDecimal.valueOf(value).setScale(1, RoundingMode.HALF_UP).doubleValue();
     }

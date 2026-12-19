@@ -53,18 +53,22 @@ public final class ScoringFunction implements FlatMapGroupsWithStateFunction<Str
             return Collections.emptyIterator();
         }
 
+        // 1. What we remember about this IP from earlier batches, or an empty window if we've never seen it.
         RepeatOffenderWindow window = state.exists() ? state.get() : new RepeatOffenderWindow();
 
+        // 2. This batch's events, oldest first.
         // The shuffle by clientIp doesn't keep Kafka's order, so sort by event time before counting.
         List<SecurityEvent> events = toEvents(clientIp, rows);
         events.sort(EVENT_TIME_ORDER);
 
+        // 3. Score them one by one. The window grows as we go, so each event also counts the earlier ones of this batch.
         List<Row> enriched = new ArrayList<>(events.size());
         for (SecurityEvent event : events) {
             boolean repeatOffender = window.checkAndRecord(event.timestamp());
             enriched.add(EnrichedEventSchema.toRow(EnrichedEvent.enrich(event, repeatOffender)));
         }
 
+        // 4. Forget what can't matter any more, and save the rest for the next batch.
         Instant watermark = Instant.ofEpochMilli(state.getCurrentWatermarkMs());
         window.evictBefore(watermark.minus(RepeatOffenderWindow.WINDOW));
         if (window.isEmpty()) {
@@ -72,6 +76,7 @@ public final class ScoringFunction implements FlatMapGroupsWithStateFunction<Str
         } else {
             state.update(window);
             List<Long> timestamps = window.epochMillis();
+            // Example: newest event 14:00 → once the watermark passes 14:10, Spark calls us again with hasTimedOut().
             long newest = timestamps.getLast();
             state.setTimeoutTimestamp(newest + RepeatOffenderWindow.WINDOW.toMillis());
         }

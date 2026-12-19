@@ -2,7 +2,7 @@ spring:
   application:
     name: mini-wsa-query-api
   datasource:
-    # ClickHouse, read by the stats and samples endpoints. Override with SPRING_DATASOURCE_URL
+    # ClickHouse, read by every endpoint. Override with SPRING_DATASOURCE_URL
     # (e.g. jdbc:clickhouse://clickhouse:8123/mini_wsa inside docker compose).
     url: jdbc:clickhouse://localhost:8123/mini_wsa
     username: mini_wsa

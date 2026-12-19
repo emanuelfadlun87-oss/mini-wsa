@@ -22,8 +22,8 @@ import java.util.List;
  * and one page of them.
  *
  * <ul>
- *   <li><b>{@code FINAL}</b> collapses copies of an event that ClickHouse hasn't merged yet, so a retried event is
- *       listed and counted once (as in the stats).</li>
+ *   <li><b>{@code FINAL}</b> collapses copies of an event that ClickHouse hasn't merged yet, so an event written
+ *       twice is listed and counted once (as in the stats).</li>
  *   <li><b>{@code ORDER BY timestamp DESC, event_id DESC}</b>: newest first, and {@code event_id} breaks ties, so
  *       the order is the same on every request and consecutive pages never overlap or skip an event.</li>
  *   <li><b>The WHERE clause holds only the filters that were given.</b> Every value is a {@code ?} parameter. With a
@@ -51,10 +51,12 @@ public class SamplesRepository {
     }
 
     public SamplesPage find(SamplesQuery query) {
+        // The same WHERE for both queries, so the total and the page are about the same events.
         EventFilter filter = EventFilter.of(query.configId(), query.from(), query.to(), query.category(),
                 query.action());
         Long total = jdbc.queryForObject("SELECT count() FROM security_events FINAL " + filter.where(), Long.class,
                 filter.args());
+        // Nothing matches: skip the second query.
         if (total == null || total == 0) {
             return new SamplesPage(0, List.of());
         }
@@ -72,6 +74,7 @@ public class SamplesRepository {
 
     /** One row back into the domain record the stream processor stored it from. */
     private static final RowMapper<EnrichedEvent> EVENT = (row, i) -> {
+        // JdbcTemplate calls this once per row. Columns are read by name, so their order in the SELECT doesn't matter.
         String country = row.getString("country");
         String city = row.getString("city");
         SecurityEvent event = new SecurityEvent(
