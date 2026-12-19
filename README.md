@@ -299,11 +299,12 @@ If Kafka fails partway through a batch, some events may already be stored, and t
 (it isn't told which ones). Nothing is lost, but a retry stores those events a second time. The pipeline is
 **at-least-once**, and duplicates are removed later by `eventId`, so each event is counted once:
 
-1. **In the stream processor:** `dropDuplicatesWithinWatermark(eventId)` drops copies that arrive within the
-   watermark window, *before* threat scoring, so duplicates don't inflate the repeat-offender count.
-2. **In ClickHouse:** a `ReplacingMergeTree`, whose sorting key ends with `event_id`, catches copies that
-   arrive later, and queries read with `FINAL` (or `LIMIT 1 BY event_id`) so they don't double-count before
-   background merges run.
+1. **In the stream processor:** `dropDuplicatesWithinWatermark(eventId)` drops the copies sent by clients, *before*
+   threat scoring, so they don't inflate the repeat-offender count. A copy that arrives after the watermark is dropped
+   too, as a late event, because it has the same old `timestamp`.
+2. **In ClickHouse:** a `ReplacingMergeTree`, whose sorting key ends with `event_id`, removes the copies the stream
+   processor itself can write: if it stops after writing a batch but before saving its checkpoint, it writes that batch
+   again. Queries read with `FINAL` (or `LIMIT 1 BY event_id`) so they don't double-count before background merges run.
 
 Rules for clients:
 
@@ -399,8 +400,8 @@ curl -s 'http://localhost:8081/v1/stats/summary?configId=abc&to=2026-05-20T14:00
 - Five SQL queries on ClickHouse (total, by category, by action, top attackers, top paths), aggregated at query
   time over the stored events: any range or configuration works without preparing anything in advance.
 - Every query reads `FROM security_events FINAL WHERE [config_id = ? AND] timestamp >= ? AND timestamp < ?`:
-  - **Duplicates:** `FINAL` collapses copies of an event that ClickHouse hasn't merged yet (a retried request, a
-    replayed micro-batch), so nothing is counted twice.
+  - **Duplicates:** `FINAL` collapses copies of an event that ClickHouse hasn't merged yet (from a micro-batch that
+    was written again after a failure), so nothing is counted twice.
   - **Cost:** the filter is on the start of the table's sorting key (`config_id, timestamp`) and its daily
     partitions, so ClickHouse reads only the data in range, and `FINAL`'s extra work stays limited to it.
 - **Freshness:** processing is asynchronous, so an event appears in the stats about 1–2 seconds after the ingest
@@ -795,8 +796,8 @@ Kafka raw-events
 
 - An event **older than the watermark is dropped**. It isn't scored or stored. Events up to 10 minutes late
   (compared to the newest event seen) are fine.
-- **Dedup** keeps each eventId until the watermark passes it, so a retry within 10 minutes is dropped. A later
-  copy gets through, and ClickHouse's ReplacingMergeTree removes it.
+- **Dedup** remembers each eventId for a limited time, so a retry is dropped. A copy that arrives after that is older
+  than the watermark, so it's dropped as a late event.
 - **State cleanup** follows the watermark too, so memory stays bounded.
 
 **Scoring per IP.** `ScoringFunction` is called once per clientIp per micro-batch, with that IP's events and its
@@ -895,8 +896,8 @@ Compose runs ClickHouse 26.8 (LTS). On its first start it runs
 `security_events`: the enriched events, one row per event.
 
 - **Engine `ReplacingMergeTree`, `ORDER BY (config_id, timestamp, event_id)`.** Rows with the same sorting key
-  collapse into one when ClickHouse merges data in the background. A retried event has the same key, so
-  duplicates disappear. Until the merge runs, queries read with `FINAL` (or `LIMIT 1 BY event_id`).
+  collapse into one when ClickHouse merges data in the background. An event that is written again has the same key,
+  so duplicates disappear. Until the merge runs, queries read with `FINAL` (or `LIMIT 1 BY event_id`).
 - **`PARTITION BY toYYYYMMDD(timestamp)`**: one partition per day, so time-range queries skip whole days and
   old data can be dropped cheaply. Copies of an event share its timestamp, so they're in the same partition.
 - **The sorting key starts with `config_id, timestamp`**, which matches how the stats and samples APIs filter.
@@ -1031,8 +1032,6 @@ Where the assignment leaves room, these are the choices made (the defaults can b
   5 minutes) moves it forward for everyone.
 - **While ClickHouse is down, the stream processor restarts in a loop** (Docker's restart policy, with a growing
   delay). Nothing is lost, but a retry with backoff inside the writer would be quieter.
-- **A duplicate that arrives after the stream processor's watermark** passes its dedup step. ClickHouse still
-  stores it once, but it may already have counted towards that IP's repeat-offender bonus.
 - **The five stats queries don't share one snapshot**: an event stored between two of them can make
   `totalEvents` and the lists differ by a few events. Fine for a dashboard that refreshes every few seconds; one
   `GROUPING SETS` query would avoid it.
