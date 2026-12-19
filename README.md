@@ -3,7 +3,7 @@
 A mini security analytics pipeline: it ingests security events (DLRs), classifies and scores them,
 stores them, and exposes analytics through REST APIs.
 
-> **Status (v0.6-bonus):** every part of the assignment runs end to end: ingestion, enrichment, storage, the stats and
+> **Status (v1.0):** every part of the assignment runs end to end: ingestion, enrichment, storage, the stats and
 > samples APIs, a data generator with attack waves, and the time-series bonus.
 
 ## Architecture
@@ -234,7 +234,7 @@ curl -i http://localhost:8080/v1/events/ingest \
   -H 'Content-Type: application/json' \
   -d '{
     "eventId": "evt-00132",
-    "timestamp": "2026-05-20T14:32:10Z",
+    "timestamp": "'$(date -u +%Y-%m-%dT%H:%M:%SZ)'",
     "configId": 14227,
     "clientIp": "203.0.113.42",
     "hostname": "www.example.com",
@@ -244,6 +244,10 @@ curl -i http://localhost:8080/v1/events/ingest \
     "action": "DENY"
   }'
 ```
+
+The example uses the current time on purpose. An event more than 10 minutes older than the newest one already processed
+(for example, after running the data generator) is accepted with a 201, but the stream processor drops it as too late,
+so it never appears in the stats (see [Stream processor](#stream-processor)).
 
 **201 Created:** each accepted event with its server-side `receivedAt`. A 201 means every event
 is stored in Kafka: the API waits for Kafka's acknowledgement before answering.
