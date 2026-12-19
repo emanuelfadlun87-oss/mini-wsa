@@ -3,8 +3,8 @@
 A mini security analytics pipeline: it ingests security events (DLRs), classifies and scores them,
 stores them, and exposes analytics through REST APIs.
 
-> **Status (v0.5-generator):** ingestion, enrichment, storage, the stats and samples APIs, and a data generator
-> with attack waves run end to end. Next: the time-series bonus (v0.6).
+> **Status (v0.6-bonus):** every part of the assignment runs end to end: ingestion, enrichment, storage, the stats and
+> samples APIs, a data generator with attack waves, and the time-series bonus.
 
 ## Architecture
 
@@ -14,8 +14,8 @@ flowchart LR
     api -->|"key = clientIp<br/>acks=all"| kafka[("Kafka<br/>raw-events<br/>6 partitions")]
     kafka --> stream["Stream processor<br/>Spark Structured Streaming"]
     stream -->|"one INSERT per<br/>micro-batch"| clickhouse[("ClickHouse<br/>security_events")]
-    clickhouse -.->|"SQL"| query["Query API<br/>Spring Boot :8081<br/>stats, samples"]
-    dashboards["Dashboards, analysts"] -->|"GET /v1/stats/summary<br/>GET /v1/events/samples"| query
+    clickhouse -.->|"SQL"| query["Query API<br/>Spring Boot :8081<br/>stats, samples,<br/>time series"]
+    dashboards["Dashboards, analysts"] -->|"GET /v1/stats/summary<br/>GET /v1/stats/timeseries<br/>GET /v1/events/samples"| query
 ```
 
 1. **Ingest API** (`ingest-api`, Spring Boot, port 8080): validates each event, adds `receivedAt`, and publishes it to Kafka. It
@@ -28,7 +28,7 @@ flowchart LR
    Spark state, and writes the enriched rows to ClickHouse.
 4. **ClickHouse**: stores the enriched events for fast time-range aggregations.
 5. **Query API** (`query-api`, Spring Boot, port 8081): the read side. `GET /v1/stats/summary` aggregates the
-   events with SQL, and `GET /v1/events/samples` lists them. It only knows ClickHouse, not Kafka.
+   events with SQL, `GET /v1/stats/timeseries` counts them over time, and `GET /v1/events/samples` lists them. It only knows ClickHouse, not Kafka.
 
 An event is typically in ClickHouse 1–2 seconds after the API's 201.
 
@@ -68,7 +68,7 @@ An event is typically in ClickHouse 1–2 seconds after the API's 201.
 | `domain` | Plain Java domain model and logic, with no framework dependencies, so the APIs and the Spark job can share it |
 | `api-common` | What both APIs share: the error format (`ErrorResponse`, `ValidationError`) and the ISO timestamp rule |
 | `ingest-api` | Spring Boot app: `POST /v1/events/ingest`, publishes to Kafka |
-| `query-api` | Spring Boot app: `GET /v1/stats/summary` and `GET /v1/events/samples`, reads ClickHouse |
+| `query-api` | Spring Boot app: `GET /v1/stats/summary`, `GET /v1/stats/timeseries` and `GET /v1/events/samples`, reads ClickHouse |
 | `stream-processor` | Spark Structured Streaming job, run as its own program (not inside Spring) |
 | `data-generator` | Command-line client that generates realistic events (plain Java, no Spring) |
 
@@ -95,7 +95,7 @@ dependencies inside the build) and starts everything, each service waiting until
 | `kafka` | 9092 | Kafka (KRaft, one node) |
 | `clickhouse` | 8123 | ClickHouse (HTTP and JDBC) |
 | `ingest-api` | 8080 | The ingest API: publishes to Kafka, and creates the `raw-events` topic at startup |
-| `query-api` | 8081 | The query API: stats and samples from ClickHouse |
+| `query-api` | 8081 | The query API: stats, time series and samples from ClickHouse |
 | `stream-processor` | 4040 (Spark UI) | Reads Kafka, enriches, writes to ClickHouse |
 
 The data generator is in compose too, but `up` doesn't start it (it's a client that runs once, under the `tools`
@@ -187,6 +187,7 @@ parts that apply.
 |----------|-----|--------------|
 | [`POST /v1/events/ingest`](#post-v1eventsingest) | ingest API, `:8080` | Validates events and publishes them to Kafka |
 | [`GET /v1/stats/summary`](#get-v1statssummary) | query API, `:8081` | Aggregated statistics for a configuration and time range |
+| [`GET /v1/stats/timeseries`](#get-v1statstimeseries) | query API, `:8081` | Event counts per minute, 5 minutes or hour, for a line chart |
 | [`GET /v1/events/samples`](#get-v1eventssamples) | query API, `:8081` | Individual enriched events, filtered and paged, newest first |
 
 ### `POST /v1/events/ingest`
@@ -378,6 +379,81 @@ curl -s 'http://localhost:8081/v1/stats/summary?configId=abc&to=2026-05-20T14:00
   scale, but every new kind of statistic needs its own table. Querying the raw events is fast enough here.
 - **`argMax` / `LIMIT 1 BY event_id` instead of `FINAL`**: other ways to skip duplicates. `FINAL` is the clearest,
   and is cheap once limited to the range.
+
+### `GET /v1/stats/timeseries`
+
+Event counts per 1 minute, 5 minutes or 1 hour, ready to draw as a line chart (the bonus challenge). The summary says
+how many events a range holds; this says when they happened.
+
+```bash
+curl -s 'http://localhost:8081/v1/stats/timeseries?configId=14227&from=2026-05-20T14:00:00Z&to=2026-05-20T14:15:00Z&interval=5m'
+```
+
+**200 OK** (the counts are illustrative):
+
+```json
+{
+  "configId": 14227,
+  "timeRange": { "from": "2026-05-20T14:00:00Z", "to": "2026-05-20T14:15:00Z" },
+  "interval": "5m",
+  "buckets": [
+    { "timestamp": "2026-05-20T14:00:00Z", "count": 120 },
+    { "timestamp": "2026-05-20T14:05:00Z", "count": 0 },
+    { "timestamp": "2026-05-20T14:10:00Z", "count": 87 }
+  ]
+}
+```
+
+**Parameters**
+
+| Parameter | Required | Meaning |
+|-----------|----------|---------|
+| `configId` | no | A positive configuration id; without it, all configurations are counted (`"configId": null`) |
+| `from` | yes | Start of the range, **inclusive**. ISO-8601 with `Z` or an offset (`+` encoded as `%2B`) |
+| `to` | yes | End of the range, **exclusive**; after `from` |
+| `interval` | yes | The bucket size: `1m`, `5m` or `1h` |
+
+- **Every bucket is there, in time order, empty ones with `count` 0.** Without them a chart would draw a straight line
+  over a quiet period.
+- **Buckets follow the UTC clock** (14:00, 14:05, ...), not `from`, so a chart that refreshes keeps the same points.
+  `timestamp` is the bucket's start.
+- **The first and last bucket can be partial**: only events inside `[from, to)` count. So the buckets add up to the
+  summary's `totalEvents` for the same range.
+- **At most 1,500 buckets**: about 25 hours at `1m`, 5 days at `5m`, 62 days at `1h`. A year at `1m` would be 525,600
+  points, more than any chart can show.
+
+**Errors**
+
+```bash
+curl -s 'http://localhost:8081/v1/stats/timeseries?from=2026-01-01T00:00:00Z&to=2027-01-01T00:00:00Z&interval=1m'
+```
+
+```json
+{ "errors": [
+  { "field": "interval", "message": "gives more than 1,500 points for this range; use a larger interval or a shorter range" }
+] }
+```
+
+| Status | When |
+|--------|------|
+| 200 | The series (a range without events gives buckets with `count` 0) |
+| 400 | A missing or malformed parameter, `to` not after `from`, or too many buckets. Every problem is reported at once, except the bucket limit, which is checked once the range and interval are valid |
+| 503 | ClickHouse is unreachable; retry after the `Retry-After` header (5 s) |
+
+**How it works**
+
+- One SQL query: `toStartOfInterval(timestamp, ...)` rounds each event's time down to the start of its bucket, and
+  `GROUP BY` counts per bucket. The filter and `FINAL` are the same as in the summary, so duplicates count once.
+- `GROUP BY` returns only buckets that have events. The query API adds the empty ones.
+
+**Alternatives considered**
+
+- **ClickHouse's `ORDER BY ... WITH FILL`** can add the empty buckets in SQL. In Java it's a small function, tested
+  without a database.
+- **Counts prepared in advance** (a materialized view per minute) would make long ranges much cheaper at very large
+  scale. The catch is duplicates: the view counts an event each time it's inserted, before ClickHouse merges the copies.
+- **A time zone parameter:** hourly buckets start on the UTC hour, which is half past the hour in a zone like India
+  (+05:30). `toStartOfInterval` accepts a time zone, so a parameter such as `timezone=Asia/Kolkata` would solve it.
 
 ### `GET /v1/events/samples`
 
@@ -899,6 +975,7 @@ Where the assignment leaves room, these are the choices made (the defaults can b
   samples.
 - **Generated events cover the last 10 minutes by default**, the stream processor's watermark delay, and are
   sent in time order, so repeated runs are never dropped as late.
+- **Time-series buckets include the empty ones** and follow the UTC clock; `interval` is required.
 - **Samples filters are all optional**, as the assignment says; `limit` above 100 or `offset` above 10,000 is a
   400 rather than being lowered.
 
@@ -928,6 +1005,8 @@ Where the assignment leaves room, these are the choices made (the defaults can b
   a short cache (the same question is asked again and again) or a per-client rate limit would protect it.
 - **Samples use offset pagination**, as the assignment asks: pages can shift by a few events when new ones
   arrive between two requests, and deep offsets are capped at 10,000. Keyset pagination would fix both.
+- **Hourly time-series buckets start on the UTC hour**, which looks shifted in time zones with a half-hour offset. A time
+  zone parameter would fix it.
 - **The samples `total` and its page come from two queries**, so with events arriving they can differ slightly.
 - **The data generator sends one batch at a time** (10,000 events take about a second locally); for load tests,
   parallel senders and a continuous mode with a fixed rate would be needed.
