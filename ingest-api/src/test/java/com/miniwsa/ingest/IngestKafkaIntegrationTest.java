@@ -134,6 +134,39 @@ class IngestKafkaIntegrationTest {
         assertThat(messageCount()).isEqualTo(before);
     }
 
+    /**
+     * The length limits exist so that Kafka (at most 1 MB per message) never refuses an event we accepted: that gave a
+     * 503 "please retry" that could never work. Here every text is as long as allowed, with a character that takes 6
+     * bytes in JSON, the worst case (after one letter: only control characters would count as blank).
+     */
+    @Test
+    void theLargestAllowedEventFitsInAKafkaMessage() {
+        String shortText = "x" + "\\u0001".repeat(255);
+        String longText = "x" + "\\u0001".repeat(8_191);
+
+        ResponseEntity<String> response = post("""
+                {
+                  "eventId": "%1$s", "timestamp": "2026-05-20T14:32:10Z", "configId": 14227, "policyId": "%1$s",
+                  "clientIp": "203.0.113.42", "hostname": "%1$s", "path": "%2$s", "method": "%1$s",
+                  "userAgent": "%2$s", "action": "DENY", "geoLocation": { "country": "%1$s", "city": "%1$s" },
+                  "rule": { "id": "%1$s", "name": "%1$s", "message": "%2$s", "severity": "LOW", "category": "BOT" }
+                }
+                """.formatted(shortText, longText));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+    }
+
+    @Test
+    void anEventTooLargeForKafkaIsRejectedWith400() {
+        String event = event("evt-huge", "203.0.113.42")
+                .replace("\"action\"", "\"userAgent\": \"" + "x".repeat(2_000_000) + "\", \"action\"");
+
+        ResponseEntity<String> response = post(event);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(response.getBody()).contains("\"field\":\"userAgent\"", "must be at most 8192 characters");
+    }
+
     // --- helpers ---
 
     private ResponseEntity<String> post(String json) {

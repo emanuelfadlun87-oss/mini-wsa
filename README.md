@@ -282,7 +282,9 @@ Errors are sorted by event, then by field.
 - `timestamp`: ISO-8601 with `Z` or an offset (stored in UTC), at most 5 minutes in the future.
 - `rule.severity`, `rule.category`, `action`: exact enum values, case-sensitive (`deny` is rejected).
 - `clientIp`: an IPv4 or IPv6 address.
-- `statusCode`, `requestSize`, `responseSize`: zero or more.
+- `statusCode`: from 100 to 599. `requestSize`, `responseSize`: zero or more.
+- Text length: at most 8,192 characters for `path`, `userAgent` and `rule.message`, and 256 for the other free texts.
+  Kafka refuses messages over 1 MB; with these limits, an accepted event always fits.
 
 **Batch policy** (`mini-wsa.ingest.batch-policy` in `application.yml`)
 
@@ -946,7 +948,7 @@ ClickHouse with [Testcontainers](https://testcontainers.com/), using the same im
 | Test | What it covers |
 |------|----------------|
 | `EnumValueTest`, `IsoTimestampTest`, `IpAddressTest` | The custom validation annotations and their edge cases |
-| `EventValidatorTest` | Per-event errors with index, UTC timestamps, the 5-minute clock-skew rule |
+| `EventValidatorTest` | Per-event errors with index, UTC timestamps, the 5-minute clock-skew rule, status codes, text length limits |
 | `IngestControllerTest`, `IngestControllerPartialTest` | HTTP behaviour (201/400/413/415/503) with a mocked publisher |
 | `KafkaEventPublisherTest` | Message key, topic and JSON format; Kafka failures and timeouts |
 | `IngestKafkaIntegrationTest` | **The whole API** on a real port, publishing to a real Kafka. Checks key = clientIp, payload and `receivedAt`, 6 partitions, per-IP order, and that rejected requests publish nothing |

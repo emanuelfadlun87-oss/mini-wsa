@@ -13,6 +13,8 @@ import jakarta.validation.ValidatorFactory;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -59,6 +61,21 @@ class EventValidatorTest {
         return new SecurityEventRequest(e.eventId(), timestamp, e.configId(), e.policyId(), e.clientIp(),
                 e.hostname(), e.path(), e.method(), e.statusCode(), e.userAgent(), e.rule(), e.action(),
                 e.geoLocation(), e.requestSize(), e.responseSize());
+    }
+
+    private static SecurityEventRequest withStatusCode(SecurityEventRequest e, Integer statusCode) {
+        return new SecurityEventRequest(e.eventId(), e.timestamp(), e.configId(), e.policyId(), e.clientIp(),
+                e.hostname(), e.path(), e.method(), statusCode, e.userAgent(), e.rule(), e.action(),
+                e.geoLocation(), e.requestSize(), e.responseSize());
+    }
+
+    /** Every free-text field filled with {@code n} letters. */
+    private static SecurityEventRequest withTextsOfLength(int n) {
+        String text = "x".repeat(n);
+        SecurityEventRequest e = validEvent();
+        return new SecurityEventRequest(text, e.timestamp(), e.configId(), text, e.clientIp(), text, text, text,
+                e.statusCode(), text, new RuleRequest(text, text, text, "LOW", "BOT"), e.action(),
+                new GeoLocationRequest(text, text), e.requestSize(), e.responseSize());
     }
 
     @Test
@@ -130,6 +147,37 @@ class EventValidatorTest {
     void rejectsLowercaseEnumValue() {
         assertThat(eventValidator.validate(List.of(withAction(validEvent(), "deny"))).errors())
                 .containsExactly(new ValidationError(0, "evt-00132", "action", "must be one of DENY, ALERT, MONITOR"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {100, 200, 403, 599})
+    void acceptsHttpStatusCodes(int statusCode) {
+        assertThat(eventValidator.validate(List.of(withStatusCode(validEvent(), statusCode))).errors()).isEmpty();
+    }
+
+    /** 100000 doesn't fit ClickHouse's UInt16 column: it used to be stored as 34464, without any error. */
+    @ParameterizedTest
+    @ValueSource(ints = {-1, 0, 99, 600, 100_000})
+    void rejectsNumbersThatAreNotHttpStatusCodes(int statusCode) {
+        assertThat(eventValidator.validate(List.of(withStatusCode(validEvent(), statusCode))).errors())
+                .containsExactly(new ValidationError(0, "evt-00132", "statusCode", "must be between 100 and 599"));
+    }
+
+    @Test
+    void limitsTheLengthOfEveryTextField() {
+        assertThat(eventValidator.validate(List.of(withTextsOfLength(256))).errors()).isEmpty();
+
+        assertThat(eventValidator.validate(List.of(withTextsOfLength(257))).errors())
+                .allSatisfy(e -> assertThat(e.message()).isEqualTo("must be at most 256 characters"))
+                .extracting(ValidationError::field)
+                .containsExactly("eventId", "geoLocation.city", "geoLocation.country", "hostname", "method",
+                        "policyId", "rule.id", "rule.name");
+
+        // The fields that can be long in a real attack have a higher limit.
+        assertThat(eventValidator.validate(List.of(withTextsOfLength(8_193))).errors())
+                .filteredOn(e -> e.message().equals("must be at most 8192 characters"))
+                .extracting(ValidationError::field)
+                .containsExactly("path", "rule.message", "userAgent");
     }
 
     @Test

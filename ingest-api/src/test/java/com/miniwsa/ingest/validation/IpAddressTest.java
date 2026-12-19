@@ -40,6 +40,7 @@ class IpAddressTest {
 
     @ParameterizedTest
     @ValueSource(strings = {
+            "١.٢.٣.٤",   // digits, but not the ones an IP address is written with
             "256.1.1.1", "1.2.3", "1.2.3.4.5", "01.2.3.4", "1.2.3.-4", "1..3.4",
             "2001:db8::1::2", "12345::1", "localhost", "www.example.com", "fe80::1%eth0"})
     void rejectsInvalidAddressesAndHostnames(String value) {

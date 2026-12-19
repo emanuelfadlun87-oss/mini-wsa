@@ -32,8 +32,9 @@ public class IpAddressValidator implements ConstraintValidator<IpAddress, String
             return false;
         }
         for (String part : parts) {
-            // At most 3 digits, so parseInt below can't fail or overflow.
-            if (part.isEmpty() || part.length() > 3 || !part.chars().allMatch(Character::isDigit)) {
+            // At most 3 digits, so parseInt below can't fail or overflow. Not Character::isDigit: it also accepts the digits
+            // of other alphabets, such as the Arabic ones.
+            if (part.isEmpty() || part.length() > 3 || !part.chars().allMatch(c -> c >= '0' && c <= '9')) {
                 return false;
             }
             if (part.length() > 1 && part.charAt(0) == '0') {
