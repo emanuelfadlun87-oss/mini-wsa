@@ -122,8 +122,43 @@ Then send events to `http://localhost:8080/v1/events/ingest` (see [API](#api)), 
   recreated containers. If the job fails (for example, ClickHouse is down), it exits and Docker restarts it; it
   resumes from the checkpoint, and the events wait in Kafka meanwhile. The ingest API keeps accepting events,
   and the query API answers 503 until ClickHouse is back.
-- `docker compose down` stops and removes the containers and keeps the data; `docker compose down -v` also
-  deletes the volumes: the stored events and the checkpoint.
+- **To pause the system, use `docker compose stop`** (and `docker compose up -d` to continue): everything is kept.
+
+### Deleting all the data
+
+To start again from empty, delete the containers **and their volumes**:
+
+```bash
+docker compose down -v
+```
+
+```bash
+docker compose up -d
+```
+
+This deletes the stored events, the messages in Kafka, and the stream processor's checkpoint (its position in Kafka
+and each IP's recent events). It can't be undone.
+
+To delete only the stored events, while the system keeps running:
+
+```bash
+docker compose exec clickhouse clickhouse-client --user mini_wsa --password mini_wsa --query "TRUNCATE TABLE mini_wsa.security_events"
+```
+
+The stream processor still remembers each IP's events of the last 10 minutes, so an IP seen just before can get the
+repeat-offender bonus right away.
+
+| Command | Stored events | Kafka messages | Checkpoint |
+|---------|---------------|----------------|------------|
+| `docker compose stop` | kept | kept | kept |
+| `docker compose down -v` | deleted | deleted | deleted |
+| `TRUNCATE TABLE` | deleted | kept | kept |
+
+**Don't use `docker compose down` without `-v`.** Kafka has no volume, so its messages are deleted while the checkpoint
+still points to them. The stream processor then refuses to start ("Some data may have been lost") and restarts in a
+loop: the ingest API still answers 201, but new events don't reach ClickHouse. `docker compose down -v` repairs it.
+
+If you ran the stream processor from your machine, its checkpoint is in the `checkpoints/` folder: delete that folder too.
 
 ### Developing: run the apps from your machine
 
