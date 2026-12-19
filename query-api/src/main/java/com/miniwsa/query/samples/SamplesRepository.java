@@ -7,6 +7,7 @@ import com.miniwsa.domain.Rule;
 import com.miniwsa.domain.SecurityEvent;
 import com.miniwsa.domain.Severity;
 import com.miniwsa.domain.enrichment.EnrichedEvent;
+import com.miniwsa.query.sql.EventFilter;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
@@ -14,7 +15,6 @@ import org.springframework.stereotype.Repository;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -51,8 +51,9 @@ public class SamplesRepository {
     }
 
     public SamplesPage find(SamplesQuery query) {
-        Filter filter = Filter.of(query);
-        Long total = jdbc.queryForObject("SELECT count() FROM security_events FINAL" + filter.sql(), Long.class,
+        EventFilter filter = EventFilter.of(query.configId(), query.from(), query.to(), query.category(),
+                query.action());
+        Long total = jdbc.queryForObject("SELECT count() FROM security_events FINAL " + filter.where(), Long.class,
                 filter.args());
         if (total == null || total == 0) {
             return new SamplesPage(0, List.of());
@@ -60,10 +61,11 @@ public class SamplesRepository {
         // limit and offset are ints checked by SamplesQuery (1–100, 0–10,000), so formatting them in is safe.
         List<EnrichedEvent> events = jdbc.query("""
                         SELECT %s
-                        FROM security_events FINAL%s
+                        FROM security_events FINAL
+                        %s
                         ORDER BY timestamp DESC, event_id DESC
                         LIMIT %d OFFSET %d
-                        """.formatted(COLUMNS, filter.sql(), query.limit(), query.offset()),
+                        """.formatted(COLUMNS, filter.where(), query.limit(), query.offset()),
                 EVENT, filter.args());
         return new SamplesPage(total, events);
     }
@@ -102,39 +104,5 @@ public class SamplesRepository {
     private static Long nullableLong(ResultSet row, String column) throws SQLException {
         long value = row.getLong(column);
         return row.wasNull() ? null : value;
-    }
-
-    /**
-     * The WHERE clause for the filters that were given (empty when none were), with its parameters. Only fixed SQL
-     * fragments go into the query text; every value from the request is a {@code ?} parameter.
-     */
-    private record Filter(String sql, Object[] args) {
-
-        static Filter of(SamplesQuery query) {
-            List<String> conditions = new ArrayList<>();
-            List<Object> args = new ArrayList<>();
-            if (query.configId() != null) {
-                conditions.add("config_id = ?");
-                args.add(query.configId());
-            }
-            if (query.from() != null) {
-                conditions.add("timestamp >= fromUnixTimestamp64Milli(?, 'UTC')");
-                args.add(query.from().toEpochMilli());
-            }
-            if (query.to() != null) {
-                conditions.add("timestamp < fromUnixTimestamp64Milli(?, 'UTC')");
-                args.add(query.to().toEpochMilli());
-            }
-            if (query.category() != null) {
-                conditions.add("category = ?");
-                args.add(query.category().name());
-            }
-            if (query.action() != null) {
-                conditions.add("action = ?");
-                args.add(query.action().name());
-            }
-            String sql = conditions.isEmpty() ? "" : " WHERE " + String.join(" AND ", conditions);
-            return new Filter(sql, args.toArray());
-        }
     }
 }

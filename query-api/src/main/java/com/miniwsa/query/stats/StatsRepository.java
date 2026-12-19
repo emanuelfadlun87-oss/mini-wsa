@@ -6,10 +6,10 @@ import com.miniwsa.query.stats.StatsSummary.ActionCount;
 import com.miniwsa.query.stats.StatsSummary.AttackerStats;
 import com.miniwsa.query.stats.StatsSummary.CategoryStats;
 import com.miniwsa.query.stats.StatsSummary.PathCount;
+import com.miniwsa.query.sql.EventFilter;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-import java.util.ArrayList;
 import java.util.List;
 
 /**
@@ -48,7 +48,7 @@ public class StatsRepository {
     }
 
     public StatsSummary summarize(StatsQuery query) {
-        Filter filter = Filter.of(query);
+        EventFilter filter = EventFilter.of(query.configId(), query.from(), query.to());
         return new StatsSummary(
                 totalEvents(filter),
                 byCategory(filter),
@@ -57,83 +57,62 @@ public class StatsRepository {
                 topTargetedPaths(filter));
     }
 
-    private long totalEvents(Filter filter) {
+    private long totalEvents(EventFilter filter) {
         Long total = jdbc.queryForObject(
-                "SELECT count() FROM security_events FINAL WHERE " + filter.sql(),
+                "SELECT count() FROM security_events FINAL " + filter.where(),
                 Long.class, filter.args());
         return total == null ? 0 : total;
     }
 
-    private List<CategoryStats> byCategory(Filter filter) {
+    private List<CategoryStats> byCategory(EventFilter filter) {
         return jdbc.query("""
                         SELECT category, count() AS events, avg(threat_score) AS avg_score
                         FROM security_events FINAL
-                        WHERE %s
+                        %s
                         GROUP BY category
                         ORDER BY events DESC, category
-                        """.formatted(filter.sql()),
+                        """.formatted(filter.where()),
                 (row, i) -> new CategoryStats(
                         Category.valueOf(row.getString("category")), row.getLong("events"), row.getDouble("avg_score")),
                 filter.args());
     }
 
-    private List<ActionCount> byAction(Filter filter) {
+    private List<ActionCount> byAction(EventFilter filter) {
         return jdbc.query("""
                         SELECT action, count() AS events
                         FROM security_events FINAL
-                        WHERE %s
+                        %s
                         GROUP BY action
                         ORDER BY events DESC, action
-                        """.formatted(filter.sql()),
+                        """.formatted(filter.where()),
                 (row, i) -> new ActionCount(Action.valueOf(row.getString("action")), row.getLong("events")),
                 filter.args());
     }
 
-    private List<AttackerStats> topAttackers(Filter filter) {
+    private List<AttackerStats> topAttackers(EventFilter filter) {
         return jdbc.query("""
                         SELECT client_ip, count() AS events, avg(threat_score) AS avg_score
                         FROM security_events FINAL
-                        WHERE %s
+                        %s
                         GROUP BY client_ip
                         ORDER BY events DESC, client_ip
                         LIMIT %d
-                        """.formatted(filter.sql(), TOP_N),
+                        """.formatted(filter.where(), TOP_N),
                 (row, i) -> new AttackerStats(
                         row.getString("client_ip"), row.getLong("events"), row.getDouble("avg_score")),
                 filter.args());
     }
 
-    private List<PathCount> topTargetedPaths(Filter filter) {
+    private List<PathCount> topTargetedPaths(EventFilter filter) {
         return jdbc.query("""
                         SELECT path, count() AS events
                         FROM security_events FINAL
-                        WHERE %s
+                        %s
                         GROUP BY path
                         ORDER BY events DESC, path
                         LIMIT %d
-                        """.formatted(filter.sql(), TOP_N),
+                        """.formatted(filter.where(), TOP_N),
                 (row, i) -> new PathCount(row.getString("path"), row.getLong("events")),
                 filter.args());
-    }
-
-    /**
-     * The WHERE clause shared by all queries, with its parameters. Only these fixed SQL fragments are put into the
-     * query text; every value from the request is a {@code ?} parameter, so there's no SQL injection.
-     */
-    private record Filter(String sql, Object[] args) {
-
-        static Filter of(StatsQuery query) {
-            List<String> conditions = new ArrayList<>();
-            List<Object> args = new ArrayList<>();
-            if (query.configId() != null) {
-                conditions.add("config_id = ?");
-                args.add(query.configId());
-            }
-            conditions.add("timestamp >= fromUnixTimestamp64Milli(?, 'UTC')");
-            args.add(query.from().toEpochMilli());
-            conditions.add("timestamp < fromUnixTimestamp64Milli(?, 'UTC')");
-            args.add(query.to().toEpochMilli());
-            return new Filter(String.join(" AND ", conditions), args.toArray());
-        }
     }
 }

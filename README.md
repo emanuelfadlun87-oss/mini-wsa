@@ -839,6 +839,7 @@ ClickHouse with [Testcontainers](https://testcontainers.com/), using the same im
 
 | Test | What it covers |
 |------|----------------|
+| `EventFilterTest` | The WHERE clause every query shares: only the filters given, each value a `?` parameter in the right order, nothing without filters |
 | `QueryParametersTest` | The shared parameter rules: a positive `configId`, ISO-8601 timestamps with a zone, required versus optional, `to` after `from`, exact enum names (the error lists the allowed values), whole numbers in a range with a default, every problem reported at once |
 | `StatsQueryTest` | A stats query needs `from` and `to`, with `from` before `to` |
 | `StatsRepositoryTest` | The stats SQL against a real ClickHouse (same init script as compose): counts and averages by category, action, attacker and path; an event stored twice counts once (`FINAL`, with merges stopped so the copy really exists); `[from, to)` edges; one configuration or all; top 10 with ties in name order; an empty range |
