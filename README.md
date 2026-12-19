@@ -1062,3 +1062,17 @@ Where the assignment leaves room, these are the choices made (the defaults can b
    of the system. I would start with Spark: the scoring is already split by `clientIp`, so its code wouldn't change,
    but the job would run on a cluster, with its checkpoint on shared storage (such as S3) and more partitions. Kafka
    and ClickHouse would keep copies of the data on several nodes.
+
+## What was challenging, and how I solved it
+
+1. **Counting each event only once.** The same event can arrive twice: a client retries after an error, or Spark repeats
+   a batch after a failure. Checking for duplicates in the API wouldn't work with several instances, because a retry can
+   reach a different one. So Spark drops repeated `eventId`s, ClickHouse's `ReplacingMergeTree` removes those that still
+   get through, and the queries use `FINAL`, because ClickHouse removes them only later, in the background.
+2. **The repeat-offender rule on a stream.** The score of an event depends on the earlier events of the same IP. Asking
+   ClickHouse each time would mean one query per event, and the latest events might not be stored yet. Instead, Spark
+   remembers the recent event times of each IP, sorts each IP's new events by time before scoring them, and forgets the
+   old ones. A checkpoint keeps this memory across restarts.
+3. **Late events.** Events don't always arrive in order, and a stream can't wait for them forever: waiting longer accepts
+   more late events, but needs more memory. I chose a limit of 10 minutes (Spark's watermark), which can be configured.
+   Events later than that are dropped, and a late event doesn't change the scores already given.
