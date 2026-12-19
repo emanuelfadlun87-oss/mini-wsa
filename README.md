@@ -1075,3 +1075,13 @@ Where the assignment leaves room, these are the choices made (the defaults can b
 3. **Late events.** Events don't always arrive in order, and a stream can't wait for them forever: waiting longer accepts
    more late events, but needs more memory. I chose a limit of 10 minutes (Spark's watermark), which can be configured.
    Events later than that are dropped, and a late event doesn't change the scores already given.
+
+## One thing I learned
+
+**ClickHouse removes duplicates later, not when they are inserted.** I expected a table that removes duplicates to work
+like a unique key in a relational database, which refuses the second copy immediately. `ReplacingMergeTree` doesn't:
+each insert writes a new part on disk, without searching the existing rows, and that's one of the reasons inserts are so
+fast. The copies are only removed when ClickHouse merges the parts in the background, at a moment I don't control.
+
+So a simple `count()` can be wrong for a while. That's why every query uses `FINAL`, which skips the copies while
+reading, and why the tests stop the background merges: otherwise they could pass just because a merge had already run.
