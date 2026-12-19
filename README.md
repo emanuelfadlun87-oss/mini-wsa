@@ -279,7 +279,7 @@ Errors are sorted by event, then by field.
 
 - Required: `eventId`, `timestamp`, `configId`, `clientIp`, `hostname`, `path`, `method`,
   `rule.id`, `rule.severity`, `rule.category`, `action`. The other fields are optional.
-- `timestamp`: ISO-8601 with `Z` or an offset (stored in UTC), at most 5 minutes in the future.
+- `timestamp`: ISO-8601 with `Z` or an offset (stored in UTC) and a four-digit year, at most 5 minutes in the future.
 - `rule.severity`, `rule.category`, `action`: exact enum values, case-sensitive (`deny` is rejected).
 - `clientIp`: an IPv4 or IPv6 address.
 - `statusCode`: from 100 to 599. `requestSize`, `responseSize`: zero or more.
@@ -941,7 +941,7 @@ ClickHouse with [Testcontainers](https://testcontainers.com/), using the same im
 
 | Test | What it covers |
 |------|----------------|
-| `IsoTimestampsTest` | ISO-8601 with `Z` or an offset, converted to UTC; no zone is refused |
+| `IsoTimestampsTest` | ISO-8601 with `Z` or an offset, converted to UTC; no zone, or a year outside 0000–9999, is refused |
 
 **`ingest-api`: ingestion**
 

@@ -167,6 +167,19 @@ class StatsIntegrationTest {
         assertThat(errors.path(1).path("message").asText()).isEqualTo("must be after from");
     }
 
+    /** Clients do send "everything until the year 9999". A year Java accepts but nobody means used to give a 500. */
+    @Test
+    void extremeYearsGiveAnAnswerOrA400() {
+        insert("a", 1, 1, "203.0.113.1", "/", "BOT", "MONITOR", 10);
+
+        assertThat(summary("from=0001-01-01T00:00:00Z&to=9999-12-31T23:59:59Z").getBody().path("totalEvents").asLong())
+                .isEqualTo(1);
+
+        ResponseEntity<JsonNode> absurd = summary("from=-999999999-01-01T00:00:00Z&to=" + TO);
+        assertThat(absurd.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        assertThat(absurd.getBody().path("errors").path(0).path("field").asText()).isEqualTo("from");
+    }
+
     private ResponseEntity<JsonNode> summary(String query) {
         return http.getForEntity(URI.create(http.getRootUri() + "/v1/stats/summary?" + query), JsonNode.class);
     }
