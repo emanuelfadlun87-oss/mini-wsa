@@ -1067,6 +1067,10 @@ Where the assignment leaves room, these are the choices made (the defaults can b
    of the system. I would start with Spark: the scoring is already split by `clientIp`, so its code wouldn't change,
    but the job would run on a cluster, with its checkpoint on shared storage (such as S3) and more partitions. Kafka
    and ClickHouse would keep copies of the data on several nodes.
+4. **Avro instead of JSON on Kafka.** Today the domain record `SecurityEvent` is sent as JSON, and the stream processor
+   repeats its fields in a hand-written Spark schema. I would make a schema-first Avro file the message contract, with a
+   schema registry that rejects incompatible changes, and keep the domain model separate behind a mapper. Messages would
+   be smaller, and the producer and the consumer could change on their own schedules.
 
 ## What was challenging, and how I solved it
 
