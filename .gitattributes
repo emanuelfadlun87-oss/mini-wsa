@@ -1,0 +1,5 @@
+# These run inside Linux containers, where Windows line endings (CRLF) would break them, so Git keeps them as LF
+# on every system.
+mvnw text eol=lf
+*.sql text eol=lf
+Dockerfile text eol=lf
