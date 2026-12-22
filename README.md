@@ -3,8 +3,89 @@
 A mini security analytics pipeline: it ingests security events (DLRs), classifies and scores them,
 stores them, and exposes analytics through REST APIs.
 
-> **Status (v1.0):** every part of the assignment runs end to end: ingestion, enrichment, storage, the stats and
+> **Status:** every part of the assignment runs end to end: ingestion, enrichment, storage, the stats and
 > samples APIs, a data generator with attack waves, and the time-series bonus.
+
+## Quick start
+
+You only need Docker (with Docker Compose), and about 4 GB of memory free for it. The commands work in any macOS or Linux
+terminal; on Windows, use Git Bash or WSL.
+
+**1. Get the code and start everything.** The first build takes a few minutes, because it downloads the dependencies.
+The command returns when the services are ready.
+
+```bash
+git clone https://github.com/emanuelfadlun87-oss/mini-wsa.git
+cd mini-wsa
+docker compose up -d --build --wait
+```
+
+**2. Send 10,000 realistic events**, attack waves included:
+
+```bash
+docker compose run --rm data-generator --count 10000
+```
+
+The last line is `Sent 10,000 events in 20 batches in ... s (0 retries)`.
+
+**3. Read the statistics.** Processing is asynchronous: normally 1–2 seconds behind, but up to about 20 seconds the first
+time, while Spark starts. `totalEvents` ends at 10000.
+
+```bash
+curl -s "http://localhost:8081/v1/stats/summary?from=2026-01-01T00:00:00Z&to=2030-01-01T00:00:00Z"
+```
+
+**4. Look at single events and at the time series** (today's events, per hour):
+
+```bash
+curl -s "http://localhost:8081/v1/events/samples?category=INJECTION&action=DENY&limit=2"
+```
+
+```bash
+curl -s "http://localhost:8081/v1/stats/timeseries?from=$(date -u +%Y-%m-%d)T00:00:00Z&to=$(date -u +%Y-%m-%d)T23:59:59Z&interval=1h"
+```
+
+If you have [`jq`](https://jqlang.org), add `| jq` to any of these to format the JSON.
+
+**5. Check the threat score by hand.** Send 7 events from one IP, for a configuration of their own (555):
+
+```bash
+for i in 1 2 3 4 5 6 7; do
+  curl -s http://localhost:8080/v1/events/ingest -H 'Content-Type: application/json' -d '{
+    "eventId": "demo-'$i'", "timestamp": "'$(date -u +%Y-%m-%dT%H:%M:%SZ)'", "configId": 555,
+    "clientIp": "192.168.1.50", "hostname": "www.example.com", "path": "/api/v1/login", "method": "POST",
+    "rule": { "id": "950001", "severity": "CRITICAL", "category": "INJECTION" }, "action": "DENY" }'
+  echo
+done
+```
+
+A few seconds later, list their scores, newest first:
+
+```bash
+curl -s "http://localhost:8081/v1/events/samples?configId=555" | grep -oE '"(eventId|threatScore)":[^,}]*'
+```
+
+`demo-7` has 90 and the other six have 75: CRITICAL 40 + DENY 20 + `/login` 15 = 75, and the 7th event also gets the
+repeat-offender bonus of 15, because more than 5 events came before it. Run the loop again right away: the same
+`eventId`s are recognised as duplicates, so there are still 7 events.
+
+**6. See a validation error** (400, with every problem listed):
+
+```bash
+curl -i http://localhost:8080/v1/events/ingest -H 'Content-Type: application/json' -d '{ "eventId": "bad-1", "action": "deny" }'
+```
+
+**7. Run the automated tests** (this one also needs Java 21 or newer): `./mvnw verify`. See [Tests](#tests).
+
+**8. Stop and delete everything**, stored data included: `docker compose down -v`.
+
+If something doesn't work, see [Troubleshooting](#troubleshooting).
+
+**More in this README:** [Architecture](#architecture) · [Build and run](#build-and-run) · [API](#api) ·
+[Data generator](#data-generator) · [Threat scoring](#classification-and-threat-scoring) ·
+[Storage choice](#storage-clickhouse) · [Tests](#tests) · [Assumptions](#assumptions) ·
+[Known limitations](#known-limitations) · [Improvements](#what-i-would-improve-with-more-time) ·
+[Challenges](#what-was-challenging-and-how-i-solved-it) · [One thing I learned](#one-thing-i-learned)
 
 ## Architecture
 
@@ -199,6 +280,18 @@ To see what the API published:
 docker exec mini-wsa-kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 \
   --topic raw-events --from-beginning --property print.key=true
 ```
+
+### Troubleshooting
+
+| What you see | Why, and what to do |
+|--------------|---------------------|
+| `port is already allocated` | Another program uses 8080, 8081, 8123, 9092 or 4040. Stop it, or change the first number of that port in `docker-compose.yml` (`"18080:8080"` makes the ingest API answer on 18080) |
+| The stats stay at 0 | The stream processor is still starting, or it can't run: `docker compose ps` should show it as `Up`, and `docker compose logs --tail 50 stream-processor` says what's wrong |
+| `Some data may have been lost` in its logs | The containers were deleted without their volumes. `docker compose down -v`, then start again (see [Deleting all the data](#deleting-all-the-data)) |
+| The API answered 201 but the event never appears | Its `timestamp` is more than 10 minutes older than the newest event processed, so it was dropped as too late. Use the current time |
+| A container stops with exit code 137 | Docker ran out of memory: give it at least 4 GB (Docker Desktop: Settings → Resources) |
+| `./mvnw verify` fails with `Could not find a valid Docker environment` | Docker isn't running: the integration tests need it |
+| `./mvnw` fails with `release version 21 not supported` | `JAVA_HOME` points to an older Java. `./mvnw --version` shows which one it uses |
 
 ## Maven wrapper
 
@@ -635,8 +728,7 @@ Sent 10,000 events in 20 batches in 0.8 s (0 retries)
 A few seconds later the stats show them, with the attack waves' IPs at the top:
 
 ```bash
-curl -s "http://localhost:8081/v1/stats/summary?from=$(date -u -v-15M +%Y-%m-%dT%H:%M:%SZ)&to=2030-01-01T00:00:00Z"
-# on Linux: $(date -u -d '-15 min' +%Y-%m-%dT%H:%M:%SZ)
+curl -s "http://localhost:8081/v1/stats/summary?from=2026-01-01T00:00:00Z&to=2030-01-01T00:00:00Z"
 ```
 
 **Options**
@@ -926,6 +1018,23 @@ The init script runs only when the data volume is empty. After changing it, recr
 
 `./mvnw verify` runs all of them (Docker must be running: the integration tests start their own Kafka and
 ClickHouse with [Testcontainers](https://testcontainers.com/), using the same images as `docker-compose.yml`).
+
+To run a part of them:
+
+```bash
+# the rules, the shared code and the generator: a few seconds, without Docker
+./mvnw -pl domain,api-common,data-generator test
+```
+
+```bash
+# one module and the modules it needs (here the ingest API; also query-api or stream-processor)
+./mvnw -pl ingest-api -am verify
+```
+
+```bash
+# one test class
+./mvnw -pl domain test -Dtest=ThreatScorerTest
+```
 
 **`domain`: the rules, plain Java**
 
